@@ -132,10 +132,8 @@ def test_close_kickoffs_do_not_drop_closing_burst(scheduler):
     scheduled = {j.trigger.run_date for j in scheduler.get_jobs() if j.id.startswith("capture_wc_")}
 
     expected_closing = {
-        base - timedelta(minutes=6),
-        base - timedelta(minutes=2),
-        base + timedelta(minutes=3) - timedelta(minutes=6),
-        base + timedelta(minutes=3) - timedelta(minutes=2),
+        base - timedelta(minutes=3),
+        base + timedelta(minutes=3) - timedelta(minutes=3),
     }
     missing = expected_closing - scheduled
     assert not missing, f"ráfaga de cierre perdida por dedup: {missing}"
@@ -155,10 +153,7 @@ def test_closing_jobs_flagged_so_quota_floor_does_not_block_them(scheduler):
     jobs = [j for j in scheduler.get_jobs() if j.id.startswith("capture_wc_")]
     assert jobs, "no se programó ningún job"
 
-    closing_run_dates = {
-        commence - timedelta(minutes=6),
-        commence - timedelta(minutes=2),
-    }
+    closing_run_dates = {commence - timedelta(minutes=3)}
     for job in jobs:
         is_closing_arg = job.args[3]
         if job.trigger.run_date in closing_run_dates:
@@ -302,7 +297,7 @@ class TestClosingBurstRecheck:
 
         assert captured == []  # crédito de /odds ahorrado
         moved_jobs = [j for j in scheduler.get_jobs() if "_moved_evt1_" in j.id]
-        assert len(moved_jobs) == 2  # ráfaga -6/-2 min sobre el nuevo kickoff
+        assert len(moved_jobs) == 1  # sondeo de cierre -2 min sobre el nuevo kickoff
 
     def test_unchanged_commence_captures(self, monkeypatch, scheduler):
         captured, expected_iso = self._run(monkeypatch, scheduler)

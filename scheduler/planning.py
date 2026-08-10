@@ -17,7 +17,30 @@ from datetime import datetime, timedelta
 
 # Config de captura (fuente única; daemon.py re-importa estas constantes).
 DISCOVERY_INTERVAL_HOURS = 12
-CLOSE_BURST_MINUTES = [6, 2]  # Ráfaga antes del inicio (R5, R9)
+
+# Sondeo de cierre: un único punto, a 3 min del pitido (R5, R9).
+#
+# Fue [6, 2] hasta 2026-08-11. El -6 se retiró porque duplicaba el coste de la partida
+# más cara del presupuesto sin aportar dato: ninguna de las apuestas que dispara
+# `edge-a-v1` sale de un snapshot de cierre -- todas son de trayectoria, porque
+# `min_minutes_to_commence=30` excluye por construcción cualquier cosa capturada aquí.
+#
+# Y no aportaba dato de verdad, no "casi": medido sobre 1.731 outcomes emparejados en 273
+# eventos, la cuota de Pinnacle entre -6 y -2 **no se mueve en el 89,1% de los casos**
+# (mediana 0,0%, media 0,113%, solo el 4,6% se mueve más de un 1%). La referencia de
+# cierre es estable a resolución de minutos, así que el segundo punto era una copia.
+#
+# El punto elegido es -3 y no -2 por el misfire: con `misfire_grace_time=90` un job de -2
+# puede dispararse hasta a -0,5 min, y ahí el mercado empieza a desaparecer -- medido,
+# 8,7% de las capturas en la franja 0-0,5 min no traen Pinnacle, y ya in-play es el 16,1%.
+# Con -3 el peor caso del misfire cae en -1,5 min, franja donde faltó Pinnacle el 0,0% de
+# las veces. Adelantar el sondeo 1 min cuesta ~0,03% de deriva de cuota (extrapolado del
+# 0,113% medido sobre 4 min): irrelevante frente a σ=9,5% del CLV.
+#
+# CUIDADO al mover esto: `analysis/report.py` valida el benchmark con un umbral de 15 min
+# y ese umbral debe seguir siendo >= (punto más temprano de esta lista) +
+# misfire_grace_time. Hoy 3min + 90s = 4,5min << 15min. Ver docs/presupuesto-creditos.md.
+CLOSE_BURST_MINUTES = [3]
 
 
 @dataclass(frozen=True)

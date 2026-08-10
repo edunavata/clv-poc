@@ -78,9 +78,22 @@ def capture_target(
     if remaining is None:
         return CaptureResult(target.name, ok=False, reason="no se pudo leer la cuota restante")
 
-    # El suelo de créditos protege la trayectoria, nunca el cierre: perder el cierre
-    # por quedarse sin margen es la pérdida más cara del sistema (degradación con
-    # gracia -- corta trayectoria antes que arriesgar el dato de mayor valor).
+    # Suelo duro, para cualquier rol: sin crédito no hay llamada. La API la rechazaría
+    # de todos modos; abortar aquí lo deja como un skip explicable en el log en vez de
+    # como un error de red indistinguible de una caída.
+    if int(remaining) < estimated_cost:
+        return CaptureResult(
+            target.name,
+            ok=False,
+            reason=f"cuota agotada: {remaining} restantes, coste estimado {estimated_cost}",
+        )
+
+    # Suelo blando (`min_remaining_credits`): reserva que solo el cierre puede gastar.
+    # Un evento entra en el veredicto solo si tiene AMBAS patas -- una apuesta detectada
+    # en trayectoria Y un benchmark de cierre válido para ese mismo evento. Con la cuota
+    # justa, gastar en trayectoria crea apuestas que ya no se podrán validar, mientras
+    # que gastar en cierre completa pares cuya primera pata ya está pagada. De ahí el
+    # orden: se corta trayectoria primero y el cierre se queda con la reserva.
     if not is_closing and int(remaining) - estimated_cost < min_remaining_credits:
         return CaptureResult(
             target.name,

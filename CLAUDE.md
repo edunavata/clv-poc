@@ -71,7 +71,17 @@ No se deja acumular un working tree con muchos cambios sin confirmar. Cada incre
 
 ## Estado del veredicto (2026-08-10)
 
-Regla `edge-a-v1` sobre 103.900 filas del mart: **9 apuestas en 9 eventos**, CLV medio +4,77%, IC95 clusterizado **[−0,79%, +11,08%]** — cruza 0, así que **inconcluso a este N**, no negativo. Detalle, sensibilidad y protocolo de la próxima evaluación en `docs/veredicto-edge-a.md`. El cuello de botella es el N efectivo (~0,26 eventos/día al ritmo actual); llegar a 30 eventos pide ~80 días más de captura, no más cadencia (no cabe en el tier gratuito).
+Regla `edge-a-v1` sobre 103.900 filas del mart: **9 apuestas en 9 eventos**, CLV medio +4,77%, IC95 clusterizado **[−0,79%, +11,08%]** — cruza 0, así que **inconcluso a este N**, no negativo. Detalle, sensibilidad y protocolo de la próxima evaluación en `docs/veredicto-edge-a.md`. El cuello de botella es el N efectivo (~0,26 eventos/día al ritmo actual); llegar a 30 eventos pide ~80 días más de captura.
+
+**Coste de captura (corregido 2026-08-11)**: el sondeo de cierre cuesta 1 crédito por instante de kickoff distinto y **no** depende de `poll_interval_hours`, así que el precio de un target lo fija la densidad de su calendario, no la cadencia. El modelo viejo ("~240 cr/mes por target a 3h") solo contaba trayectoria y subestimaba el gasto ~3×.
+
+Consecuencias ya aplicadas (2026-08-11), todas medidas y documentadas en `docs/presupuesto-creditos.md`:
+
+- **`mls_2026` es el único target activo.** MLB se apagó por rendimiento: 9,9 eventos de veredicto por 1.000 créditos frente a 23,4 de MLS, y solo MLB proyecta ~580-627 cr/mes sobre un presupuesto de 500. Para eventos por crédito conviene calendario **disperso**, no denso.
+- **Cada llamada de cierre guarda el tablero completo** (`capture_target` itera todo `result["data"]`; la atribución de `plan_capture_times` solo alimenta el recheck de aplazamientos). O sea que el gasto de cierre de un target denso *es* la trayectoria de los demás eventos: 3 de las 5 apuestas de MLB se detectaron en un instante que era ráfaga de cierre de otro partido. No se recorta el cierre esperando conservar la detección.
+- **Los slots de bookmaker son gratis hasta 10 por llamada** (`coste = len(markets) × ceil(len(bookmakers)/10)`). MLS pasó de 4 a 9 soft books por 0 créditos; la curva de eventos disparados por número de casas es lineal (~+4 por casa) y no satura a 4. Es el único lever que sube el N efectivo sin gastar más. Las casas se eligen **a priori** y no se retiran por rendir poco: seleccionarlas por resultado sería ajustar el universo de la muestra al resultado.
+
+Antes de activar o acelerar cualquier target, leer `docs/presupuesto-creditos.md` y contar instantes de kickoff con `python -m scheduler.preview` (0 créditos).
 
 ## Qué está fuera de alcance salvo que se diga lo contrario explícitamente
 

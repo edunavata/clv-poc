@@ -28,29 +28,45 @@ def test_returns_planned_capture_objects():
     assert all(isinstance(pc, PlannedCapture) for pc in planned)
 
 
-def test_closing_burst_at_minus_6_and_2():
+def test_closing_burst_is_a_single_poll_at_minus_3():
+    """Un solo punto de cierre, a -3min.
+
+    El -6 se retiró porque no aportaba dato: medido sobre 1.731 outcomes en 273 eventos,
+    la cuota de Pinnacle no se mueve entre -6 y -2 en el 89,1% de los casos. Y el punto
+    que queda es -3, no -2, para que el peor caso del misfire (90s) caiga en -1,5min y no
+    en -0,5min, franja donde el mercado empieza a desaparecer. Ver
+    docs/presupuesto-creditos.md."""
     now = datetime.now(UTC)
     commence = now + timedelta(hours=3)
     planned = plan_capture_times([_event("a", commence)], now, poll_interval_hours=3)
     closing = _closing_times(planned)
-    assert commence - timedelta(minutes=6) in closing
-    assert commence - timedelta(minutes=2) in closing
+    assert closing == {commence - timedelta(minutes=3)}
 
 
 def test_closing_burst_never_thinned_for_clustered_kickoffs():
-    """Kickoffs a 3min: los 4 instantes de cierre deben sobrevivir el dedup."""
+    """Kickoffs a 3min: ambos instantes de cierre deben sobrevivir el dedup, aunque
+    disten menos que la ventana de 4min que sí adelgaza la trayectoria."""
     now = datetime.now(UTC)
     base = now + timedelta(hours=3)
     events = [_event("a", base), _event("b", base + timedelta(minutes=3))]
     planned = plan_capture_times(events, now, poll_interval_hours=3)
     closing = _closing_times(planned)
     expected = {
-        base - timedelta(minutes=6),
-        base - timedelta(minutes=2),
-        base + timedelta(minutes=3) - timedelta(minutes=6),
-        base + timedelta(minutes=3) - timedelta(minutes=2),
+        base - timedelta(minutes=3),
+        base + timedelta(minutes=3) - timedelta(minutes=3),
     }
     assert expected <= closing
+
+
+def test_closing_poll_count_is_one_per_kickoff_instant():
+    """El coste de cierre es 1 llamada por instante de kickoff distinto -- la variable
+    que fija el presupuesto es la densidad del calendario, no poll_interval_hours."""
+    now = datetime.now(UTC)
+    base = now + timedelta(hours=2)
+    events = [_event(f"e{i}", base + timedelta(minutes=30 * i)) for i in range(5)]
+    for interval in (1, 3, 6):
+        planned = plan_capture_times(events, now, poll_interval_hours=interval)
+        assert len(_closing_times(planned)) == 5
 
 
 def test_closing_capture_attributes_its_events():
@@ -70,7 +86,9 @@ def test_two_events_share_one_closing_instant():
     commence = now + timedelta(hours=3)
     events = [_event("a", commence), _event("b", commence)]
     planned = plan_capture_times(events, now, poll_interval_hours=3)
-    shared = [pc for pc in planned if pc.is_closing and pc.run_at == commence - timedelta(minutes=6)]
+    shared = [
+        pc for pc in planned if pc.is_closing and pc.run_at == commence - timedelta(minutes=3)
+    ]
     assert len(shared) == 1
     ids = {e["id"] for e in shared[0].events}
     assert ids == {"a", "b"}
@@ -125,9 +143,9 @@ def test_no_events_returns_empty():
 
 
 def test_past_closing_times_excluded():
-    """Un kickoff tan próximo que -6/-2min ya pasó no genera cierre en el pasado."""
+    """Un kickoff tan próximo que el -3min ya pasó no genera cierre en el pasado."""
     now = datetime.now(UTC)
-    commence = now + timedelta(minutes=1)  # -6 y -2 min ya son pasado
+    commence = now + timedelta(minutes=1)  # el sondeo de -3min ya es pasado
     planned = plan_capture_times([_event("a", commence)], now, poll_interval_hours=3)
     assert all(pc.run_at > now for pc in planned)
 
