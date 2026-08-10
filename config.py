@@ -30,6 +30,29 @@ class Target:
 
 
 @dataclass(frozen=True)
+class DetectionRule:
+    """Criterio mecánico que convierte un snapshot en una apuesta.
+
+    Vive en config (y por tanto en git) en vez de en la DB: el conjunto de reglas es
+    pequeño y lo que interesa es poder señalar el commit exacto con el que se produjo un
+    veredicto. version se escribe a mano y sirve para distinguir dos reglas que casan en
+    todos los parámetros pero se interpretan distinto.
+
+    threshold se compara contra edge_live (cuota soft frente al fair de-vig de Pinnacle
+    en ESE instante). min_minutes_to_commence descarta la ráfaga de cierre, donde apostar
+    equivale a apostar al precio de cierre y el CLV es ~0 por construcción.
+    """
+
+    version: str
+    threshold: float
+    dedup_policy: str = "first_per_selection"
+    min_minutes_to_commence: float = 30.0
+    books: list[str] | None = None
+    markets: list[str] | None = None
+    sports: list[str] | None = None
+
+
+@dataclass(frozen=True)
 class AppConfig:
     db_path: str
     min_remaining_credits: int
