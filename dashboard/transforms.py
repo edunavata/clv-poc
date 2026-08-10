@@ -57,6 +57,69 @@ def bucket_hours(values: pd.DataFrame) -> pd.DataFrame:
     return _add_ci(grouped)
 
 
+CLV_HISTOGRAM_BINS = 40
+
+
+def clv_histogram(values: pd.DataFrame, bins: int = CLV_HISTOGRAM_BINS) -> pd.DataFrame:
+    """Cuenta CLVs por bin y book.
+
+    El binning se hace aquí y no en Vega porque el frame crudo son ~75k filas: mandarlas
+    al navegador para que las agregue en cliente cuelga la página. Bins compartidos entre
+    books para que las barras se puedan apilar y comparar.
+
+    Devuelve: soft_book, bin_start, bin_end, bin_mid, n.
+    """
+    if values.empty:
+        return pd.DataFrame(columns=["soft_book", "bin_start", "bin_end", "bin_mid", "n"])
+
+    edges = np.histogram_bin_edges(values["clv"].to_numpy(), bins=bins)
+    binned = pd.cut(values["clv"], bins=edges, include_lowest=True)
+    counts = (
+        values.assign(_bin=binned)
+        .groupby(["soft_book", "_bin"], observed=True)
+        .size()
+        .reset_index(name="n")
+    )
+    intervals = pd.IntervalIndex(counts["_bin"])
+    return counts.assign(
+        bin_start=intervals.left,
+        bin_end=intervals.right,
+        bin_mid=intervals.mid,
+    ).drop(columns="_bin")
+
+
+def clv_box_stats(values: pd.DataFrame) -> pd.DataFrame:
+    """Resumen de cinco números por book, con bigotes de Tukey.
+
+    Mismo motivo que clv_histogram: los cuartiles se calculan sobre las 75k filas una vez
+    aquí, y al navegador solo viajan cinco números por book.
+
+    Los bigotes acaban en el dato real más lejano dentro de 1.5·IQR (no en la valla), que
+    es la convención del boxplot que sustituye. Los outliers no se pintan: dibujarlos
+    devolvería el frame entero al navegador, que es justo lo que se quiere evitar.
+    """
+    rows = []
+    for book, group in values.groupby("soft_book", observed=True):
+        clv = group["clv"].dropna()
+        if clv.empty:
+            continue
+        q1, median, q3 = clv.quantile([0.25, 0.50, 0.75])
+        fence = 1.5 * (q3 - q1)
+        inside = clv[(clv >= q1 - fence) & (clv <= q3 + fence)]
+        rows.append(
+            {
+                "soft_book": book,
+                "q1": q1,
+                "median": median,
+                "q3": q3,
+                "low": inside.min(),
+                "high": inside.max(),
+                "n": len(clv),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
 def detect_gaps(
     timestamps: pd.DataFrame, expected_interval_hours: dict[str, float]
 ) -> pd.DataFrame:
@@ -115,3 +178,73 @@ def sample_progress(growth: pd.DataFrame) -> dict:
         return {"n": 0, "target": SAMPLE_TARGET, "pct": 0.0}
     n = int(growth["cumulative_n"].iloc[-1])
     return {"n": n, "target": SAMPLE_TARGET, "pct": min(n / SAMPLE_TARGET, 1.0)}
+
+
+# Nº mínimo de eventos (N EFECTIVO, no de filas) para que un intervalo signifique algo.
+# Bajo por debajo de esto el bootstrap por eventos remuestrea siempre los mismos pocos
+# clusters y el intervalo se estrecha por falta de variedad, no por evidencia.
+MIN_EVENTS_FOR_VERDICT = 30
+
+VERDICT_EDGE = "edge"
+VERDICT_INCONCLUSIVE = "inconclusive"
+VERDICT_NOT_CAPTURABLE = "not_capturable"
+VERDICT_NO_BETS = "no_bets"
+
+
+def verdict(summary: dict, min_events: int = MIN_EVENTS_FOR_VERDICT) -> dict:
+    """Traduce el resumen de un backtest a veredicto con su texto.
+
+    Tres estados de verdad, más el caso de que la regla no dispare. El estado negativo
+    dice "no capturable a esta cadencia", nunca "no existe edge": con muestreo cada 3h
+    no se puede distinguir un mercado eficiente de una ventana que se abre y se cierra
+    entre dos polls. Afirmar lo segundo sería una conclusión que los datos no sostienen.
+    """
+    n_events = summary.get("n_events") or 0
+    if summary.get("n_bets", 0) == 0:
+        return {
+            "state": VERDICT_NO_BETS,
+            "headline": "La regla no dispara",
+            "detail": (
+                "Ningún snapshot capturado cumple la regla. No hay nada que medir: "
+                "no es un resultado negativo, es ausencia de observaciones."
+            ),
+        }
+
+    low, high = summary.get("ci_low"), summary.get("ci_high")
+    if n_events < min_events or low is None:
+        return {
+            "state": VERDICT_INCONCLUSIVE,
+            "headline": f"Inconcluso: solo {n_events} eventos",
+            "detail": (
+                f"El N efectivo son eventos, no filas ({summary['n_bets']} apuestas en "
+                f"{n_events} eventos). Por debajo de {min_events} eventos el intervalo "
+                "no distingue señal de ruido. Seguir capturando."
+            ),
+        }
+    if low > 0:
+        return {
+            "state": VERDICT_EDGE,
+            "headline": "Edge detectable a esta cadencia",
+            "detail": (
+                f"El intervalo clusterizado por evento queda entero por encima de 0 "
+                f"[{low:+.2%}, {high:+.2%}]."
+            ),
+        }
+    if high < 0:
+        return {
+            "state": VERDICT_NOT_CAPTURABLE,
+            "headline": "No capturable a esta cadencia",
+            "detail": (
+                f"El intervalo queda entero por debajo de 0 [{low:+.2%}, {high:+.2%}]. "
+                "Con muestreo cada 3h no se puede separar 'no hay edge' de 'la ventana "
+                "se abre y se cierra entre dos polls'."
+            ),
+        }
+    return {
+        "state": VERDICT_INCONCLUSIVE,
+        "headline": "Inconcluso: el intervalo cruza 0",
+        "detail": (
+            f"[{low:+.2%}, {high:+.2%}] contiene el 0, así que los datos son "
+            "compatibles tanto con edge como sin él."
+        ),
+    }

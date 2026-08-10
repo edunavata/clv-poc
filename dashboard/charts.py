@@ -76,30 +76,50 @@ def clv_by_book_bar(stats: pd.DataFrame) -> alt.Chart:
     return (bars + errors + _zero_rule()).properties(height=280)
 
 
-def clv_distribution(values: pd.DataFrame) -> alt.Chart:
+def clv_distribution(box_stats: pd.DataFrame, histogram: pd.DataFrame) -> alt.Chart:
     """Distribución de CLV por book: boxplot + histograma. La media sola puede
-    ocultar una cola positiva explotable."""
-    scale = book_scale(values["soft_book"])
-    box = (
-        alt.Chart(values)
-        .mark_boxplot(size=22)
-        .encode(
-            x=alt.X("clv:Q", title="CLV", axis=PCT_AXIS),
-            y=alt.Y("soft_book:N", title=None),
-            color=alt.Color("soft_book:N", scale=scale, legend=None),
-        )
-        .properties(height=160)
+    ocultar una cola positiva explotable.
+
+    Recibe los dos frames ya agregados (transforms.clv_box_stats / clv_histogram) en vez
+    de las filas crudas. Vega serializa al navegador todo lo que le pasas: con ~75k CLVs
+    el boxplot y el binning se calculaban en cliente y colgaban la página.
+    """
+    scale = book_scale(box_stats["soft_book"])
+    base_box = alt.Chart(box_stats).encode(
+        y=alt.Y("soft_book:N", title=None),
+        color=alt.Color("soft_book:N", scale=scale, legend=None),
     )
+    whiskers = base_box.mark_rule().encode(
+        x=alt.X("low:Q", title="CLV", axis=PCT_AXIS),
+        x2="high:Q",
+    )
+    boxes = base_box.mark_bar(size=22).encode(
+        x=alt.X("q1:Q", title="CLV", axis=PCT_AXIS),
+        x2="q3:Q",
+        tooltip=[
+            alt.Tooltip("soft_book", title="book"),
+            alt.Tooltip("n", title="snapshots", format=","),
+            alt.Tooltip("q1", title="Q1", format=PCT_FMT),
+            alt.Tooltip("median", title="mediana", format=PCT_FMT),
+            alt.Tooltip("q3", title="Q3", format=PCT_FMT),
+        ],
+    )
+    median = base_box.mark_tick(size=22, thickness=2, color="black").encode(x="median:Q")
+    box = (whiskers + boxes + median).properties(height=160)
+
     hist = (
-        alt.Chart(values)
+        alt.Chart(histogram)
         .mark_bar(binSpacing=2)
         .encode(
-            x=alt.X("clv:Q", bin=alt.Bin(maxbins=30), title="CLV", axis=PCT_AXIS),
-            y=alt.Y("count()", title="snapshots"),
+            x=alt.X("bin_start:Q", title="CLV", axis=PCT_AXIS),
+            x2="bin_end:Q",
+            y=alt.Y("n:Q", title="snapshots"),
             color=alt.Color("soft_book:N", scale=scale, title="book"),
             tooltip=[
                 alt.Tooltip("soft_book", title="book"),
-                alt.Tooltip("count()", title="snapshots"),
+                alt.Tooltip("n", title="snapshots", format=","),
+                alt.Tooltip("bin_start", title="desde", format=PCT_FMT),
+                alt.Tooltip("bin_end", title="hasta", format=PCT_FMT),
             ],
         )
         .properties(height=200)
@@ -356,3 +376,30 @@ def capture_heatmap(heat: pd.DataFrame) -> alt.Chart:
         )
         .properties(height=140)
     )
+
+
+def sweep_curve(sweep: pd.DataFrame) -> alt.Chart:
+    """Barrido de umbral: CLV medio (línea) y nº de apuestas (barras) a la vez.
+
+    Los dos juntos a propósito. Un umbral alto casi siempre "mejora" el CLV medio,
+    pero enseñar solo esa línea esconde que lo hace quedándose con cuatro apuestas.
+    """
+    base = alt.Chart(sweep).encode(x=alt.X("threshold:Q", title="umbral de edge_live"))
+    bars = base.mark_bar(size=14, opacity=0.35, color=CATEGORICAL[0]).encode(
+        y=alt.Y("n_bets:Q", title="nº de apuestas"),
+        tooltip=[
+            alt.Tooltip("threshold:Q", title="umbral", format=".1%"),
+            alt.Tooltip("n_bets:Q", title="apuestas"),
+            alt.Tooltip("n_events:Q", title="eventos (N efectivo)"),
+            alt.Tooltip("mean_clv:Q", title="CLV medio", format=PCT_FMT),
+        ],
+    )
+    line = base.mark_line(point=True, strokeWidth=2, color=CATEGORICAL[1]).encode(
+        y=alt.Y("mean_clv:Q", title="CLV medio", axis=PCT_AXIS),
+    )
+    band = base.mark_area(opacity=0.15, color=CATEGORICAL[1]).encode(
+        y=alt.Y("ci_low:Q", title="CLV medio"),
+        y2=alt.Y2("ci_high:Q"),
+    )
+    layered = alt.layer(bars, band + line + _zero_rule())
+    return layered.resolve_scale(y="independent").properties(height=300)

@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-from config import AppConfig, Target
+from config import AppConfig, DetectionRule, Target
 from scheduler.preview import _event_label, build_schedule_rows
 
 
@@ -30,7 +30,12 @@ def _target(name, sport_key):
 
 
 def _config(targets):
-    return AppConfig(db_path=":memory:", min_remaining_credits=50, targets=targets)
+    return AppConfig(
+        db_path=":memory:",
+        min_remaining_credits=50,
+        targets=targets,
+        primary_rule=DetectionRule(version="test-v1", threshold=0.02),
+    )
 
 
 def _event(event_id, commence, home=None, away=None):
