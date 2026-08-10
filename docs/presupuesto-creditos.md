@@ -184,6 +184,28 @@ Dos cautelas al usarlo:
   aporta filas. `scripts/check_soft_book_coverage.py` lo confirma por 1 crédito real, con la
   confirmación interactiva que exige el guardrail de coste.
 
+### Aplicado en MLS (verificado 2026-08-11, 1 crédito real)
+
+Llamada a `soccer_usa_mls` con 10 casas — coste **1 crédito**, el mismo que con 5, como
+predice la fórmula. Cobertura sobre los 30 eventos del tablero:
+
+| Casa | Eventos con precio | |
+|---|---|---|
+| `williamhill`, `marathonbet`, `fanduel`, `betrivers` | 30/30 (100%) | |
+| `betmgm` | 29/30 (96,7%) | |
+| `winamax_fr` | 28/30 (93,3%) | |
+| `draftkings`, `espnbet` | 15/30 (50%) | |
+| `betvictor` | 9/30 (30%) | ya estaba en producción |
+| `pinnacle` | 15/30 (50%) | la sharp |
+
+El 50% de `draftkings`/`espnbet` **es el mismo 50% de Pinnacle**: los 15 eventos a corto
+plazo. Confirmado sobre la DB — la cobertura de Pinnacle en MLS cae de 815 observaciones a
+menos de 24h a 176 a más de 7 días. O sea que esas casas cubren justo el horizonte donde
+existe sharp con el que comparar, que es el único donde `edge_live` puede no ser NULL.
+`betvictor` al 30% es el mismo efecto, más marcado.
+
+Resultado: `mls_2026` pasa de 4 a 9 soft books por **0 créditos adicionales**.
+
 ## Rendimiento medido por target
 
 Eventos que llegan al veredicto por crédito gastado, sobre el mart actual:
