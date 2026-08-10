@@ -2,7 +2,23 @@
 
 Sistema de detección de edges en apuestas deportivas basado en **Closing Line Value (CLV)**. La premisa: casas "sharp" como Pinnacle fijan precios muy cercanos a la probabilidad real porque absorben volumen informado. Casas "soft" (Williamhill, Betvictor, Winamax...) tardan más en reaccionar. Ese retraso es la ineficiencia que se mide.
 
-> El proyecto está en fase POC (Edge A): capturar datos reales y verificar si existe CLV positivo consistente. No se ejecutan apuestas reales.
+> El proyecto está en fase POC (Edge A): capturar datos reales y medir si existe CLV positivo consistente. No se ejecutan apuestas reales.
+
+## Cómo se mide el edge (4 pasos)
+
+El objetivo no es "encontrar edge", es **medir si existe y si es capturable**. Un resultado nulo bien enmarcado es un resultado válido del POC.
+
+1. **Captura** — snapshots de Pinnacle y las soft books en la misma llamada, cada 3h más una ráfaga antes del kickoff.
+2. **Detección** — una **regla** mecánica marca qué snapshots habrían sido apuestas, usando *solo* información disponible en ese instante: cuota soft frente al fair de-vig de Pinnacle en el mismo `captured_at`.
+3. **Validación** — el cierre se une **después**, ya con las apuestas fijadas, y se mide su CLV.
+4. **Veredicto** — ¿el CLV medio de esas apuestas es positivo, con un intervalo que remuestrea **eventos** (no filas)?
+
+Dos cosas que hay que tener claras al leer cualquier número de aquí:
+
+- **Un snapshot es una observación; una apuesta es una decisión.** Promediar el CLV de todos los snapshots equivale a apostar a todos los outcomes de todos los mercados: eso mide el **margen de la casa** (~−7%), no si hay señal. El CLV cambia de papel — deja de ser la estrategia y pasa a ser el **validador** de una regla.
+- **La detección jamás ve el cierre.** Está impuesto por código (`analysis/backtest.py` rechaza cualquier columna de cierre en el frame de detección), no por convención: con suficientes snapshots siempre hay algún CLV positivo por ruido, así que seleccionar a posteriori fabricaría un edge inexistente.
+
+Veredicto actual y su protocolo de re-derivación: [`docs/veredicto-edge-a.md`](docs/veredicto-edge-a.md).
 
 ## ⚠️ Disclaimer
 
@@ -34,12 +50,12 @@ uv run ruff check .
 
 ```
 client/      → cliente HTTP para The Odds API (dry_run=True por defecto)
-storage/     → DuckDB local: tabla snapshots (append-only) + mart clv_snapshots
+storage/     → DuckDB local: snapshots (append-only), mart clv_snapshots, backtest_runs (append-only)
 scheduler/   → captura de cuotas: capture.py (one-shot/cron) + daemon.py (APScheduler)
-analysis/    → cálculo de CLV y devig sobre cierres de Pinnacle
+analysis/    → devig y CLV (report.py), regla de detección y backtest (backtest.py), estadística clusterizada (stats.py)
 dashboard/   → dashboard Streamlit local para visualizar resultados
 scripts/     → utilidades de verificación y diagnóstico
-config.yaml  → targets activos (liga + sharp + soft books), sin tocar código al añadir uno
+config.yaml  → targets activos (liga + sharp + soft books) y la regla de detección pre-registrada
 ```
 
 Almacenamiento local en DuckDB (`data/odds.duckdb`). Sin bases de datos gestionadas ni infraestructura cloud en esta fase.
@@ -107,6 +123,23 @@ uv run python -m analysis.report --target world_cup_2026
 
 Solo se considera benchmark válido un cierre capturado ≤ 15 minutos antes del inicio. Los snapshots sin cierre válido quedan en `clv_snapshots` con `clv = NULL` e `is_valid_closing_benchmark = False`.
 
+Cada fila lleva además el **carril live**: `pinnacle_live_odds`, `pinnacle_live_fair_prob` y `edge_live` (cuota soft frente al fair de-vig de Pinnacle en ese mismo instante). Es lo único que la detección tiene permitido mirar. Si el mercado de Pinnacle está incompleto en ese `captured_at`, las tres quedan NULL — sin backfill ni matching por proximidad.
+
+## Backtest de la regla
+
+Ejecuta la regla pre-registrada en `config.yaml` sobre lo ya capturado. **Offline: 0 créditos de API.**
+
+```bash
+# Regla primaria; registra el run en backtest_runs (params + commit, append-only)
+uv run python -m analysis.backtest
+
+# Sensibilidad (nunca es el veredicto)
+uv run python -m analysis.backtest --sweep --no-record
+uv run python -m analysis.backtest --threshold 0.03 --dedup per_episode --no-record
+```
+
+La regla vive en `config.yaml` (y por tanto en git, con commit señalable) porque su valor depende de haberse fijado **antes** de ver su resultado. Cualquier override por CLI se marca como no primario: mover el umbral hasta que el número salga bonito es la forma más fácil de fabricar un edge que no existe.
+
 ## Dashboard
 
 Dashboard Streamlit local que lee `data/odds.duckdb` en modo read-only:
@@ -116,10 +149,13 @@ uv run streamlit run dashboard/app.py
 ```
 
 Muestra:
-- **CLV medio por soft book** (criterio go/no-go del POC)
+- **Go / No-Go**: veredicto de la regla pre-registrada (CLV de las apuestas que dispara, intervalo por bootstrap de eventos, triplete snapshots/apuestas/eventos). El promedio global aparece debajo rotulado como *margen medio vs cierre (vig)*, que es lo que realmente mide.
+- **Backtest**: curvas de sensibilidad (umbral, dedup), desglose por book con marathonbet marcado como control interno, e historial de runs registrados.
 - **Trayectoria por evento** (evolución de cuotas según se acerca el cierre)
 - **Salud de captura** (capturas por día y sport_key)
 - **Tabla cruda** `clv_snapshots` con filtros
+
+El dashboard y el CLI llaman a la misma función (`analysis.backtest.run_backtest`), así que no pueden enseñar números distintos para los mismos parámetros.
 
 ## Scripts de diagnóstico
 
@@ -136,4 +172,5 @@ uv run python scripts/verify_pinnacle.py
 
 ## Documentación
 
-Lee `CLAUDE.md` para el contexto completo del proyecto: terminología (Edge A/B, CLV, sharp/soft), principios de decisión, convenciones técnicas y guardrails.
+- [`docs/veredicto-edge-a.md`](docs/veredicto-edge-a.md) — veredicto vigente, sensibilidad y protocolo de la próxima evaluación.
+- `CLAUDE.md` — contexto completo del proyecto: terminología (Edge A/B, CLV, sharp/soft), principios de decisión, convenciones técnicas y guardrails.
