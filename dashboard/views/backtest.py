@@ -11,7 +11,13 @@ from dataclasses import replace
 import pandas as pd
 import streamlit as st
 
-from analysis.backtest import DEDUP_POLICIES, SWEEP_THRESHOLDS, run_backtest
+from analysis.backtest import (
+    BET_MEASURABLE,
+    DEDUP_POLICIES,
+    SWEEP_THRESHOLDS,
+    bet_ledger,
+    run_backtest,
+)
 from config import DetectionRule, load_config
 from dashboard.charts import sweep_curve
 from dashboard.queries import backtest_history, mart_frame
@@ -72,6 +78,36 @@ def _dedup_frame(mart: pd.DataFrame, rule: DetectionRule) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+LEDGER_HELP = """
+Cada fila es una apuesta que la regla habría hecho, con la comparación que la disparó:
+`soft_odds` es lo que pagaba la casa soft y `pinnacle_live_odds` lo que pagaba Pinnacle
+**en ese mismo instante**; `edge_live` es la diferencia contra el fair de-vig, que es lo
+único que la regla mira para decidir.
+
+`clv_%` es el desenlace: cuánto batió esa cuota al cierre de Pinnacle. Se conoce
+**después**, nunca entra en la decisión.
+
+La columna `estado` dice por qué una apuesta no cuenta para el CLV medio:
+- **medible** — tiene cierre válido y entra en el veredicto.
+- **pendiente** — el partido aún no se ha jugado. Se espera, no se arregla.
+- **sin cierre válido** — el último precio de Pinnacle se capturó demasiado pronto
+  (mira `closing_lag_min`), así que no sirve de vara de medir. Eso sí es un fallo de
+  captura, y cada una es una observación perdida del N que hace falta.
+"""
+
+_LEDGER_PERCENT_COLUMNS = ("edge_live", "clv", "pinnacle_live_fair_prob")
+
+
+def _ledger_display(ledger: pd.DataFrame) -> pd.DataFrame:
+    """Mismo ledger, en porcentaje y redondeado. Se mira en pantalla, no se opera."""
+    shown = ledger.assign(
+        **{f"{c}_%": (ledger[c] * 100).round(2) for c in _LEDGER_PERCENT_COLUMNS}
+    )
+    shown["closing_lag_min"] = shown["closing_lag_min"].round(0)
+    shown["hours_to_commence"] = shown["hours_to_commence"].round(1)
+    return shown.drop(columns=list(_LEDGER_PERCENT_COLUMNS) + ["sport_key", "event_id"])
+
+
 def render() -> None:
     st.title("Backtest de la regla")
     st.caption(
@@ -123,6 +159,21 @@ def render() -> None:
             "tener cierre de Pinnacle válido. Se cuentan aquí en vez de descartarse en "
             "silencio: ocultarlas sesgaría el resultado hacia los eventos bien capturados."
         )
+
+    st.subheader("Las apuestas, una a una")
+    ledger = bet_ledger(mart, current)
+    if ledger.empty:
+        st.info("La regla no dispara con estos parámetros.")
+    else:
+        solo_medibles = st.checkbox(
+            "Solo las medibles",
+            value=False,
+            key="backtest_ledger_solo_medibles",
+            help="Las no medibles no entran en el CLV, pero explican de dónde sale el N.",
+        )
+        shown = ledger[ledger["estado"] == BET_MEASURABLE] if solo_medibles else ledger
+        st.dataframe(_ledger_display(shown), width="stretch", hide_index=True)
+    chart_help(LEDGER_HELP)
 
     st.subheader("Sensibilidad al umbral")
     st.altair_chart(sweep_curve(_sweep_frame(mart, rule)), width="stretch")

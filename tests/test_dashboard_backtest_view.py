@@ -195,3 +195,14 @@ def test_overview_relabels_the_global_average_as_vig(backtest_db, monkeypatch):
     labels = [m.label for m in at.metric]
     assert "Margen medio vs cierre (vig)" in labels
     assert "CLV medio global" not in labels
+
+
+def test_backtest_page_lists_the_individual_bets(backtest_db, monkeypatch):
+    """El agregado sin el listado no es auditable: hay que poder ver qué disparó y por qué."""
+    at = _run_backtest_page(backtest_db, monkeypatch)
+
+    assert not at.exception
+    assert any("una a una" in h.value for h in at.subheader)
+    ledger = next(df.value for df in at.dataframe if "estado" in df.value.columns)
+    assert len(ledger) == 4
+    assert {"soft_odds", "pinnacle_live_odds", "edge_live_%", "clv_%"} <= set(ledger.columns)
