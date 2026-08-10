@@ -4,7 +4,7 @@ import pytest
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.date import DateTrigger
 
-from config import AppConfig, Target
+from config import AppConfig, DetectionRule, Target
 from scheduler import daemon
 
 
@@ -38,7 +38,12 @@ def _target(name, sport_key):
 
 
 def _config(targets):
-    return AppConfig(db_path=":memory:", min_remaining_credits=50, targets=targets)
+    return AppConfig(
+        db_path=":memory:",
+        min_remaining_credits=50,
+        targets=targets,
+        primary_rule=DetectionRule(version="test-v1", threshold=0.02),
+    )
 
 
 def _future_event(hours_ahead=3):

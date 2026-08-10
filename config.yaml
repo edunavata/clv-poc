@@ -7,6 +7,29 @@ storage:
 # de spec 2 (docs/superpowers si se archiva, o el historial de la sesión).
 min_remaining_credits: 20
 
+# Regla de detección primaria, PRE-REGISTRADA: fijada el 2026-08-10 a partir de la
+# distribución de disparos medida en M0 (scripts/check_pinnacle_live_coverage.py) y
+# ANTES de calcular ningún CLV sobre las apuestas que selecciona. Ese orden importa:
+# elegir el umbral mirando qué umbral sale rentable sería ajustar la regla al resultado.
+#
+# Su intervalo de confianza es EL veredicto del proyecto. Los barridos de umbral y las
+# otras políticas de dedup existen solo como curva de sensibilidad; no sustituyen a esta
+# regla ni convierten un umbral mejor en el nuevo resultado principal.
+#
+#   threshold 0.02  -- al 2% quedaban 23 apuestas en 20 eventos (M0). Por debajo (1%) se
+#                      entra en el error típico del de-vig multiplicativo y se cuela
+#                      ruido; por encima (3%) el N efectivo cae a 14 eventos.
+#   min_minutes_to_commence 30 -- fuera la ráfaga T-6/T-2: apostar ahí es apostar casi al
+#                      precio de cierre, con CLV ~0 por construcción. En M0 el 30,8% de
+#                      los disparos al 2% caían a 15 min o menos del pitido.
+#   dedup first_per_selection -- polls seguidos de la misma selección son una oportunidad
+#                      vista N veces, no N apuestas.
+primary_rule:
+  version: edge-a-v1
+  threshold: 0.02
+  dedup_policy: first_per_selection
+  min_minutes_to_commence: 30
+
 targets:
   - name: world_cup_2026
     active: true
