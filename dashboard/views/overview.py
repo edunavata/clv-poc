@@ -1,12 +1,15 @@
 """Página Go/No-Go: la decisión del POC en una pantalla.
 
-¿Baten las soft books al cierre de Pinnacle de forma consistente? KPIs de
-muestra arriba, luego CLV por book con intervalos de confianza, distribución
-completa (la media sola engaña), horizonte temporal y desglose por deporte.
+El titular es el CLV medio de las apuestas que dispara la regla PRE-REGISTRADA, con su
+intervalo remuestreando eventos. Lo que hay debajo es contexto: la media global de todos
+los snapshots NO es un resultado de estrategia, es el margen que cobran las soft books
+(promediar todos los outcomes equivale a apostar a todos los lados y pagar el vig).
 """
 
 import streamlit as st
 
+from analysis.backtest import run_backtest
+from config import load_config
 from dashboard.charts import (
     clv_by_book_bar,
     clv_by_sport,
@@ -19,10 +22,32 @@ from dashboard.queries import (
     clv_stats_by_sport_book,
     clv_values,
     kpi_summary,
+    mart_frame,
     sample_growth,
 )
-from dashboard.transforms import SAMPLE_TARGET, book_stats_frame, bucket_hours
+from dashboard.transforms import (
+    SAMPLE_TARGET,
+    VERDICT_EDGE,
+    VERDICT_NOT_CAPTURABLE,
+    book_stats_frame,
+    bucket_hours,
+    verdict,
+)
 from dashboard.views.common import chart_help, db_connection
+
+SNAPSHOT_VS_BET_HELP = """
+Un snapshot es una **observación** (un precio visto en un momento). Una apuesta es una
+**decisión** (poner dinero en ese precio). No son lo mismo, y confundirlos es el error
+que hacía parecer que aquí no había nada.
+
+Si promedias el CLV de todos los snapshots, estás promediando todos los resultados de
+todos los partidos a la vez: eso equivale a apostar a local, empate y visitante en cada
+partido, y ahí siempre pierdes el margen de la casa (~7%). Ese −7% no mide si hay
+ventaja, mide cuánto cobra la casa.
+
+Lo que sí mide ventaja: fijar una **regla** que solo apuesta en ciertos momentos, y
+mirar el CLV **solo de esas apuestas**.
+"""
 
 BAR_HELP = """
 Cada barra es una casa de apuestas soft. La altura dice, en promedio, cuánto
@@ -78,12 +103,15 @@ falta de datos. La pendiente dice a qué ritmo crece la evidencia.
 def render() -> None:
     st.title("Go / No-Go CLV")
     st.caption(
-        "Criterio (notas/como-funciona-la-poc.md §7): CLV medio por soft book "
-        "sobre benchmarks de cierre válidos (sondeo ≤ 15 min antes del kickoff). "
-        "CLV > 0 = el precio capturado batió al cierre de Pinnacle."
+        "El veredicto es el CLV medio de las apuestas que dispara la regla pre-registrada "
+        "en config.yaml, medido contra el cierre de Pinnacle. La regla decide mirando solo "
+        "el instante de apostar; el cierre se une después, para medir."
     )
 
+    rule = load_config().primary_rule
+
     with db_connection() as con:
+        mart = mart_frame(con)
         kpis = kpi_summary(con)
         stats = clv_stats_by_book(con)
         values = clv_values(con)
@@ -95,6 +123,43 @@ def render() -> None:
         st.info("Todavía no hay CLVs con benchmark de cierre válido en clv_snapshots.")
         return
 
+    summary = run_backtest(mart, rule)
+    call = verdict(summary)
+
+    st.subheader(f"Regla `{rule.version}`: {call['headline']}")
+    if call["state"] == VERDICT_EDGE:
+        st.success(call["detail"])
+    elif call["state"] == VERDICT_NOT_CAPTURABLE:
+        st.error(call["detail"])
+    else:
+        st.warning(call["detail"])
+
+    b1, b2, b3, b4 = st.columns(4)
+    b1.metric(
+        "CLV medio de las apuestas",
+        "n/d" if summary["mean_clv"] is None else f"{summary['mean_clv']:+.2%}",
+    )
+    b2.metric(
+        "IC95 (bootstrap por evento)",
+        "n/d" if summary["ci_low"] is None else f"{summary['ci_low']:+.1%} … {summary['ci_high']:+.1%}",
+    )
+    b3.metric("Apuestas", summary["n_bets"], help="Tras dedup: una selección cuenta una vez.")
+    b4.metric(
+        "Eventos (N efectivo)",
+        summary["n_events"],
+        help="La estadística remuestrea eventos, no filas: las apuestas del mismo partido "
+        "no son observaciones independientes.",
+    )
+    st.caption(
+        f"Umbral {rule.threshold:.1%} · dedup {rule.dedup_policy} · "
+        f"apostable hasta {rule.min_minutes_to_commence:.0f} min antes del kickoff · "
+        f"{summary['n_rows']:,} snapshots evaluados · "
+        f"{summary['n_excluded']} apuestas sin cierre medible (excluidas y contadas)."
+    )
+    chart_help(SNAPSHOT_VS_BET_HELP)
+
+    st.divider()
+    st.subheader("Contexto: qué cobran las soft books")
     c1, c2, c3, c4, c5 = st.columns(5)
     c1.metric(
         "CLVs válidos",
@@ -102,16 +167,15 @@ def render() -> None:
         delta=f"{n_valid - SAMPLE_TARGET:+d} vs meta {SAMPLE_TARGET}",
         delta_color="normal" if n_valid >= SAMPLE_TARGET else "inverse",
     )
-    c2.metric("CLV medio global", f"{kpis['avg_clv']:+.2%}")
-    c3.metric("Hit-rate (CLV > 0)", f"{kpis['hit_rate']:.0%}")
+    c2.metric(
+        "Margen medio vs cierre (vig)",
+        f"{kpis['avg_clv']:+.2%}",
+        help="Media de TODOS los snapshots. No es un resultado de estrategia: es el "
+        "margen que cobran las soft books, y es la línea base que la regla debe batir.",
+    )
+    c3.metric("Hit-rate global (CLV > 0)", f"{kpis['hit_rate']:.0%}")
     c4.metric("Días capturando", int(kpis["days_capturing"]))
     c5.metric("Eventos con benchmark", int(kpis["n_events"]))
-
-    if n_valid < SAMPLE_TARGET:
-        st.warning(
-            f"Muestra pequeña: {n_valid} CLVs válidos (meta {SAMPLE_TARGET}). "
-            "Ninguna conclusión go/no-go todavía."
-        )
 
     st.subheader("CLV medio por soft book (CI 95%)")
     st.altair_chart(clv_by_book_bar(book_stats_frame(stats)), width="stretch")
