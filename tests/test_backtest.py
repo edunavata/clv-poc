@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timedelta
 
 import pandas as pd
@@ -7,6 +8,8 @@ from analysis.backtest import (
     DETECTION_COLUMNS,
     detect,
     detection_frame,
+    run_backtest,
+    run_record,
     validate,
 )
 from config import DetectionRule
@@ -270,3 +273,51 @@ def test_validate_on_no_bets_returns_empty_without_exploding():
 
     assert len(validated) == 0
     assert excluded == 0
+
+
+# --- Ciclo completo y registro del veredicto ---
+
+
+def test_run_backtest_reports_the_three_counts_separately():
+    """n_rows, n_bets y n_events son cosas distintas; confundirlos es el error original."""
+    mart = _mart(
+        [
+            _mart_row(10, event_id="evt1", clv=0.02),
+            _mart_row(8, event_id="evt1", clv=0.02),  # misma selección: dedup la funde
+            _mart_row(10, event_id="evt2", clv=0.04),
+            _mart_row(10, event_id="evt3", edge_live=0.001),  # no dispara
+        ]
+    )
+
+    summary = run_backtest(mart, RULE)
+
+    assert summary["n_rows"] == 4
+    assert summary["n_bets"] == 2
+    assert summary["n_events"] == 2
+
+
+def test_run_backtest_counts_bets_without_a_measurable_close():
+    """Descartarlas en silencio sesgaría el CLV hacia los eventos bien capturados."""
+    mart = _mart(
+        [
+            _mart_row(10, event_id="evt1", clv=0.02),
+            _mart_row(10, event_id="evt2", valid=False),
+        ]
+    )
+
+    summary = run_backtest(mart, RULE)
+
+    assert summary["n_bets"] == 1
+    assert summary["n_excluded"] == 1
+
+
+def test_run_record_serializes_the_rule_so_the_verdict_is_re_derivable():
+    mart = _mart([_mart_row(10, clv=0.02)])
+    summary = run_backtest(mart, RULE)
+
+    record = run_record(RULE, summary, is_primary=True)
+
+    assert record["rule_version"] == "test-v1"
+    assert json.loads(record["rule_params"])["threshold"] == 0.02
+    assert record["is_primary_rule"] is True
+    assert json.loads(record["by_book"])[0]["soft_book"] == "williamhill"
