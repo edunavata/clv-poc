@@ -30,9 +30,15 @@ primary_rule:
   dedup_policy: first_per_selection
   min_minutes_to_commence: 30
 
+# SOLO mlb_2026 ACTIVO (2026-08-11). El presupuesto free tier son 500 cr/mes y MLB solo
+# ya proyecta ~627 (medido: 20,9 llamadas/día sobre 24 días de captura real). Todo lo
+# demás va a active: false porque no cabe nada más, no porque no interese.
+# Ver docs/presupuesto-creditos.md.
 targets:
+  # Mundial acabado: último kickoff 2026-07-19. Sin calendario vivo no gastaría crédito
+  # de todos modos, pero se apaga para que `preview` no lo cuente.
   - name: world_cup_2026
-    active: true
+    active: false
     sport_key: soccer_fifa_world_cup
     markets:
       - h2h
@@ -46,8 +52,13 @@ targets:
       - marathonbet
     poll_interval_hours: 3   # cadencia global de trayectoria del daemon (por sport_key)
 
+  # MLS apagado por presupuesto, NO por rendimiento. Medido sobre el mart actual, es el
+  # target más eficiente de los dos: 4 eventos de veredicto con 171 llamadas (23,4 por
+  # 1.000 créditos) frente a 5 con 504 de MLB (9,9). Su calendario es disperso, así que
+  # casi todo su gasto va a trayectoria en vez de a ráfagas de cierre. Si se decide
+  # invertir la elección, este es el flag.
   - name: mls_2026
-    active: true
+    active: false
     sport_key: soccer_usa_mls
     markets:
       - h2h
