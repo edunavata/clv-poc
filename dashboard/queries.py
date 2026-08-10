@@ -6,6 +6,10 @@ planas, igual que storage/db.py. Sin lógica de presentación aquí.
 
 import duckdb
 
+import pandas as pd
+
+from storage.db import mart_rows
+
 CLV_BY_SOFT_BOOK_QUERY = """
     SELECT soft_book, count(*) AS n, avg(clv) AS avg_clv, min(clv) AS min_clv, max(clv) AS max_clv
     FROM clv_snapshots
@@ -46,6 +50,12 @@ CAPTURE_HEALTH_QUERY = """
 """
 
 RAW_CLV_SNAPSHOTS_QUERY = "SELECT * FROM clv_snapshots ORDER BY captured_at DESC"
+
+BACKTEST_RUNS_EXISTS_QUERY = """
+SELECT count(*) FROM information_schema.tables WHERE table_name = 'backtest_runs'
+"""
+
+BACKTEST_HISTORY_QUERY = "SELECT * FROM backtest_runs ORDER BY run_at DESC"
 
 # Un CLV es "válido" cuando el benchmark de cierre lo es (sondeo <= 0.25h antes del
 # kickoff); clv es NULL exactamente en los benchmarks inválidos, así que basta filtrar
@@ -265,3 +275,23 @@ def snapshot_growth(con: duckdb.DuckDBPyConnection):
 def raw_snapshots(con: duckdb.DuckDBPyConnection):
     """Tabla snapshots completa como DataFrame, para inspección cruda."""
     return con.execute(RAW_SNAPSHOTS_QUERY).fetchdf()
+
+
+def mart_frame(con: duckdb.DuckDBPyConnection):
+    """El mart entero, con carril live y carril cierre.
+
+    Delegada a storage.db a propósito: el dashboard y el CLI tienen que partir de las
+    MISMAS filas, o acabarían enseñando veredictos distintos para la misma regla.
+    """
+    return mart_rows(con)
+
+
+def backtest_history(con: duckdb.DuckDBPyConnection):
+    """Runs registrados, del más reciente al más antiguo; vacío si aún no hay tabla.
+
+    No usa storage.db.backtest_runs porque aquella crea la tabla si falta y el
+    dashboard abre la conexión en solo lectura: aquí se comprueba y se devuelve vacío.
+    """
+    if not con.execute(BACKTEST_RUNS_EXISTS_QUERY).fetchone()[0]:
+        return pd.DataFrame()
+    return con.execute(BACKTEST_HISTORY_QUERY).fetchdf()

@@ -115,3 +115,73 @@ def sample_progress(growth: pd.DataFrame) -> dict:
         return {"n": 0, "target": SAMPLE_TARGET, "pct": 0.0}
     n = int(growth["cumulative_n"].iloc[-1])
     return {"n": n, "target": SAMPLE_TARGET, "pct": min(n / SAMPLE_TARGET, 1.0)}
+
+
+# Nº mínimo de eventos (N EFECTIVO, no de filas) para que un intervalo signifique algo.
+# Bajo por debajo de esto el bootstrap por eventos remuestrea siempre los mismos pocos
+# clusters y el intervalo se estrecha por falta de variedad, no por evidencia.
+MIN_EVENTS_FOR_VERDICT = 30
+
+VERDICT_EDGE = "edge"
+VERDICT_INCONCLUSIVE = "inconclusive"
+VERDICT_NOT_CAPTURABLE = "not_capturable"
+VERDICT_NO_BETS = "no_bets"
+
+
+def verdict(summary: dict, min_events: int = MIN_EVENTS_FOR_VERDICT) -> dict:
+    """Traduce el resumen de un backtest a veredicto con su texto.
+
+    Tres estados de verdad, más el caso de que la regla no dispare. El estado negativo
+    dice "no capturable a esta cadencia", nunca "no existe edge": con muestreo cada 3h
+    no se puede distinguir un mercado eficiente de una ventana que se abre y se cierra
+    entre dos polls. Afirmar lo segundo sería una conclusión que los datos no sostienen.
+    """
+    n_events = summary.get("n_events") or 0
+    if summary.get("n_bets", 0) == 0:
+        return {
+            "state": VERDICT_NO_BETS,
+            "headline": "La regla no dispara",
+            "detail": (
+                "Ningún snapshot capturado cumple la regla. No hay nada que medir: "
+                "no es un resultado negativo, es ausencia de observaciones."
+            ),
+        }
+
+    low, high = summary.get("ci_low"), summary.get("ci_high")
+    if n_events < min_events or low is None:
+        return {
+            "state": VERDICT_INCONCLUSIVE,
+            "headline": f"Inconcluso: solo {n_events} eventos",
+            "detail": (
+                f"El N efectivo son eventos, no filas ({summary['n_bets']} apuestas en "
+                f"{n_events} eventos). Por debajo de {min_events} eventos el intervalo "
+                "no distingue señal de ruido. Seguir capturando."
+            ),
+        }
+    if low > 0:
+        return {
+            "state": VERDICT_EDGE,
+            "headline": "Edge detectable a esta cadencia",
+            "detail": (
+                f"El intervalo clusterizado por evento queda entero por encima de 0 "
+                f"[{low:+.2%}, {high:+.2%}]."
+            ),
+        }
+    if high < 0:
+        return {
+            "state": VERDICT_NOT_CAPTURABLE,
+            "headline": "No capturable a esta cadencia",
+            "detail": (
+                f"El intervalo queda entero por debajo de 0 [{low:+.2%}, {high:+.2%}]. "
+                "Con muestreo cada 3h no se puede separar 'no hay edge' de 'la ventana "
+                "se abre y se cierra entre dos polls'."
+            ),
+        }
+    return {
+        "state": VERDICT_INCONCLUSIVE,
+        "headline": "Inconcluso: el intervalo cruza 0",
+        "detail": (
+            f"[{low:+.2%}, {high:+.2%}] contiene el 0, así que los datos son "
+            "compatibles tanto con edge como sin él."
+        ),
+    }
