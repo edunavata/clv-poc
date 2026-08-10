@@ -122,46 +122,85 @@ umbral`, a ≥30 min del pitido) **y** un benchmark de cierre válido para ese m
 Con la cuota justa, gastar en trayectoria crea apuestas que ya no se podrán validar,
 mientras que gastar en cierre completa pares cuya primera pata ya está pagada.
 
-Lo que el guardrail **no** resuelve: cuando la trayectoria se corta, el cierre sigue
-gastando en eventos cuya pata de trayectoria nunca se capturó, y esos créditos no producen
-nada. Filtrar el cierre por "¿tengo trayectoria de este evento?" lo arreglaría; no está
-implementado y queda anotado aquí como pendiente.
+Con la cuota agotándose, el efecto es que el mes se cubre entero hasta donde llega el
+crédito y luego se para: la trayectoria cae primero y el cierre sigue completando pares con
+la reserva. No hay un modo degradado más fino, y por la sección siguiente tampoco conviene
+inventarlo recortando cierre.
 
-## La partida que sobra: 95% del cierre no valida nada
+## La puerta de cierre: propuesta descartada por medición
 
-Medido sobre el mart: **365 eventos capturados, 17 disparan la regla** (`edge_live ≥ 2%` a
-≥30 min, en un snapshot de trayectoria). Es el 4,7%.
+La idea era: de 365 eventos capturados solo 17 disparan la regla (4,7%), así que el ~95%
+del gasto de cierre produce benchmarks de eventos sin ninguna apuesta que validar. Filtrar
+el cierre por "¿este evento ya tiene apuesta detectada?" recortaría la partida dominante
+~93%.
 
-El sondeo de cierre se ejecuta para **todos** los eventos del tablero. Así que el 95,3% del
-gasto de cierre — la partida dominante del presupuesto — produce un benchmark para un
-evento que no tiene ninguna apuesta que validar. No es que sea poco eficiente: no entra en
-el veredicto por ninguna vía.
+**No se implementa: la premisa es falsa.** `capture_target` guarda **todos** los eventos que
+devuelve `/odds`, no solo los que `plan_capture_times` atribuyó a esa captura
+(`scheduler/capture.py`, el bucle sobre `result["data"]`). La atribución solo sirve para el
+recheck de aplazamientos. Es decir: **cada llamada de cierre es también una foto completa
+del tablero**, y por tanto un snapshot de trayectoria gratis para todos los demás eventos.
 
-Filtrar el cierre por "¿este evento tiene ya una apuesta detectada?" es un cambio grande y
-seguro de razonar, pero **no está implementado** (anotado aquí como propuesta):
+Medido sobre `baseball_mlb`, 24,1 días: de 504 instantes de llamada, **394 son ráfaga de
+cierre de algún evento** y solo 110 son trayectoria pura. Y de las 5 apuestas de MLB, **3 se
+detectaron en un instante que era ráfaga de cierre de otro partido**. Recortando el cierre
+por la puerta se habrían perdido esas 3.
 
-- Se puede decidir en el momento en que hoy ya se hace el recheck de aplazamientos, justo
-  antes de gastar el crédito (`daemon.run_capture_job`, `/events` coste 0).
-- **No viola la separación detección/validación.** La consulta lee salida de detección
-  (`edge_live`, que solo mira el instante), nunca una columna de cierre, y la apuesta ya
-  está fijada antes de que el sondeo ocurra. La dirección prohibida es la contraria: que la
-  detección vea el cierre.
-- Coste de cierre de `mlb_2026`: de ~12,3 instantes/día a ~1. El presupuesto pasaría de "no
-  cabe ni un target" a "caben los dos con margen", y la partida dominante volvería a ser la
-  trayectoria — que es donde el gasto sí compra apuestas.
+Consecuencias que sí se sostienen:
 
-Lo que cuesta, y por qué la decisión no es trivial:
+- El gasto de cierre de un target denso **no es desperdicio**: es la trayectoria, pagada una
+  vez y usada dos veces.
+- Bajar `poll_interval_hours` en un target denso compra poco: la trayectoria pura ya es solo
+  4,6 instantes/día frente a 16,3 de cierre, porque el dedup adelgaza los polls de reloj
+  contra la rejilla de cierre que ya existe.
+- Lo que **no** se puede hacer es recortar el cierre esperando conservar la detección.
 
-- **Es irreversible por evento.** Sin backfill, un evento cuyo cierre no se capturó no se
-  puede validar nunca. Bajar el umbral de la puerta más adelante no recupera el pasado.
-- **Mata el barrido de sensibilidad por debajo del umbral de la puerta.** Mitigación: poner
-  la puerta más abajo que la regla. Eventos con al menos un disparo de trayectoria, por
-  umbral: `≥2%` 17 (4,7%), `≥1,5%` 21 (5,8%), `≥1%` 24 (6,6%), `≥0,5%` 32 (8,8%), `≥0%` 50
-  (13,7%). Una puerta al 1% conserva el barrido hasta el 1% y aun así recorta ~93% del
-  gasto de cierre.
-- **Deja de poder calcularse el CLV medio global** (el número del vig, ~−7%). CLAUDE.md ya
-  dice explícitamente que ese número no es el resultado, así que el coste es de
-  diagnóstico, no de veredicto.
+## El lever gratis: los slots de bookmaker sin usar
+
+`estimated_cost = len(markets) × ceil(len(bookmakers) / 10)`. Con `mlb_2026` en 1 mercado y
+5 casas (pinnacle + 4 soft), el coste es 1. **Hay 5 slots libres que no cuestan ni un
+crédito más.**
+
+Y el rendimiento no está saturado. Eventos disparados por la regla según cuántas soft books
+haya en el frame (mart completo, todas las combinaciones de las 4 actuales):
+
+| Soft books | Eventos disparados (min / media / max) |
+|---|---|
+| 1 | 0 / 5,0 / 9 |
+| 2 | 5 / 9,3 / 13 |
+| 3 | 10 / 13,2 / 17 |
+| 4 | 17 / 17,0 / 17 |
+
+La curva es prácticamente lineal, ~+4 eventos por casa añadida, sin señal de saturación a
+4. Llenar los 5 slots libres proyecta del orden de **~37 eventos disparados en vez de 17**,
+por 0 créditos extra. Es el único lever del proyecto que sube N sin tocar el presupuesto.
+
+Dos cautelas al usarlo:
+
+- **Elegir las casas a priori, no por resultado.** Añadir casas expande la muestra (como
+  añadir un target); quedarse con las que más disparan sería ajustar el universo al
+  resultado. Tampoco se retira una casa por rendir poco — `winamax_fr` dispara 0 eventos y
+  se queda.
+- **La cobertura hay que verificarla**, no suponerla: una casa que no cotiza el deporte no
+  aporta filas. `scripts/check_soft_book_coverage.py` lo confirma por 1 crédito real, con la
+  confirmación interactiva que exige el guardrail de coste.
+
+## Rendimiento medido por target
+
+Eventos que llegan al veredicto por crédito gastado, sobre el mart actual:
+
+| Target | Eventos capturados | Apuestas | Eventos de veredicto | Llamadas | Eventos/1.000 cr |
+|---|---|---|---|---|---|
+| `soccer_usa_mls` | 67 | 4 | 4 | 171 | **23,4** |
+| `baseball_mlb` | 288 | 5 | 5 | 504 | **9,9** |
+| `soccer_fifa_world_cup` | 10 | 0 | 0 | 32 | 0,0 |
+
+**MLS rinde 2,4× lo que MLB por crédito**, al revés de lo que decía el argumento con el que
+se activó MLB ("N crece rápido"). Dos mecanismos: el calendario denso de MLB hace que 16,3
+de sus 20,9 llamadas/día sean ráfagas de cierre, que cubren tablero pero se solapan mucho
+entre sí, mientras que MLS gasta casi todo en trayectoria; y el mercado 3-way de MLS ofrece
+más selecciones por evento que el 2-way de MLB. Con N de 4 y 5 eventos el cociente es
+ruidoso, pero apunta en una dirección clara: **para eventos por crédito conviene calendario
+disperso, no denso.**
 
 ## N requerido, medido
 
