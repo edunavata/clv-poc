@@ -17,7 +17,21 @@ from datetime import datetime, timedelta
 
 # Config de captura (fuente única; daemon.py re-importa estas constantes).
 DISCOVERY_INTERVAL_HOURS = 12
-CLOSE_BURST_MINUTES = [6, 2]  # Ráfaga antes del inicio (R5, R9)
+
+# Sondeo de cierre: un único punto, a 2 min del pitido (R5, R9).
+#
+# Fue [6, 2] hasta 2026-08-11. El -6 se retiró porque duplicaba el coste de la partida
+# más cara del presupuesto sin aportar dato: en el mart, el benchmark de cierre válido
+# tiene mediana 2,0 min antes del kickoff (siempre ganaba el -2), y ninguna de las
+# apuestas que dispara `edge-a-v1` sale de un snapshot de cierre -- todas son de
+# trayectoria, porque `min_minutes_to_commence=30` excluye por construcción cualquier
+# cosa capturada en la ráfaga. Lo único que se pierde es el backup si la llamada del -2
+# falla; a cambio el gasto de cierre se parte por dos. Ver docs/presupuesto-creditos.md.
+#
+# CUIDADO al reintroducir un punto más temprano: `analysis/report.py` valida el benchmark
+# con un umbral de 15 min y ese umbral debe seguir siendo >= (punto más temprano de esta
+# lista) + misfire_grace_time. Hoy 2min + 90s ~= 3,5min << 15min.
+CLOSE_BURST_MINUTES = [2]
 
 
 @dataclass(frozen=True)
