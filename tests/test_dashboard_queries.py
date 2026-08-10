@@ -26,6 +26,7 @@ def _clv_row(
     valid=True,
     captured_at=None,
     hours_to_commence=1.0,
+    edge_live=None,
 ):
     return {
         "sport_key": sport_key,
@@ -46,6 +47,9 @@ def _clv_row(
         "clv": clv if valid else None,
         "is_valid_closing_benchmark": valid,
         "snapshot_role": "trajectory",
+        "pinnacle_live_odds": 2.00 if edge_live is not None else None,
+        "pinnacle_live_fair_prob": 0.48 if edge_live is not None else None,
+        "edge_live": edge_live,
     }
 
 

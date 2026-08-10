@@ -12,8 +12,8 @@ Antes de tocar el esquema hay que confirmar tres cosas sobre los datos ya captur
    Esas apuestas tienen CLV ~0 por construcción y sesgan el resultado a la baja.
 
 "Mercado completo" se define por dato, no por conocimiento del deporte: el número de
-outcomes esperado de un (event_id, market) es el recuento modal observado a lo largo
-de su vida entre todos los books. Así funciona igual con mercados 2-way y 3-way.
+outcomes esperado de un (event_id, market) es el mayor observado a lo largo de su vida
+entre todos los books. Así funciona igual con mercados 2-way y 3-way.
 
 Uso:
     uv run python scripts/check_pinnacle_live_coverage.py
@@ -47,7 +47,7 @@ outcomes_per_instant AS (
     GROUP BY 1, 2, 3, 4
 ),
 expected_outcomes AS (
-    SELECT event_id, market, mode(n_outcomes) AS n_expected
+    SELECT event_id, market, max(n_outcomes) AS n_expected
     FROM outcomes_per_instant
     GROUP BY 1, 2
 ),

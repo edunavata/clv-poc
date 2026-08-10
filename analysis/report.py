@@ -23,7 +23,13 @@ import sys
 
 from analysis.clv import clv, devig
 from config import AppConfig, Target, load_config, load_dotenv
-from storage.db import closing_lines, get_connection, replace_clv_snapshots, soft_snapshots
+from storage.db import (
+    closing_lines,
+    get_connection,
+    pinnacle_live_snapshots,
+    replace_clv_snapshots,
+    soft_snapshots,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
 logger = logging.getLogger(__name__)
@@ -35,6 +41,8 @@ _C_EVENT, _C_MARKET, _C_OUTCOME, _C_ODDS, _C_LAST_UPDATE, _C_CAPTURED_AT = 0, 1,
 # book, captured_at, odds.
 _S_EVENT, _S_MARKET, _S_OUTCOME, _S_HOME, _S_AWAY = 0, 1, 2, 3, 4
 _S_COMMENCE, _S_BOOK, _S_CAPTURED, _S_ODDS = 5, 6, 7, 8
+# Índices de pinnacle_live_snapshots(): event_id, market, outcome, captured_at, odds.
+_L_EVENT, _L_MARKET, _L_OUTCOME, _L_CAPTURED, _L_ODDS = 0, 1, 2, 3, 4
 
 
 def fair_probs_by_market(closing_rows: list[tuple]) -> dict[tuple[str, str], dict]:
@@ -69,14 +77,46 @@ def fair_probs_by_market(closing_rows: list[tuple]) -> dict[tuple[str, str], dic
     return result
 
 
+def live_fair_probs_by_instant(live_rows: list[tuple]) -> dict[tuple[str, str, object], dict]:
+    """Devig del mercado sharp en cada captured_at por separado.
+
+    Hermana de fair_probs_by_market(), pero con la clave ampliada al instante: aquí el
+    precio justo NO es fijo por mercado, se mueve con Pinnacle. Esa es exactamente la
+    diferencia entre el carril que puede ver la detección y el que solo puede ver la
+    validación.
+
+    Función pura (sin DB): {(event_id, market, captured_at): {outcome: {"fair_prob",
+    "live_odds"}}}.
+    """
+    odds_by_instant: dict[tuple[str, str, object], dict[str, float]] = {}
+    for row in live_rows:
+        key = (row[_L_EVENT], row[_L_MARKET], row[_L_CAPTURED])
+        odds_by_instant.setdefault(key, {})[row[_L_OUTCOME]] = row[_L_ODDS]
+
+    result: dict[tuple[str, str, object], dict] = {}
+    for key, prices in odds_by_instant.items():
+        fair = devig(prices)
+        result[key] = {
+            outcome: {"fair_prob": fair[outcome], "live_odds": prices[outcome]}
+            for outcome in prices
+        }
+    return result
+
+
 def build_clv_rows(
     soft_rows: list[tuple],
     fair_by_market: dict[tuple[str, str], dict],
     sport_key: str,
+    live_by_instant: dict[tuple[str, str, object], dict] | None = None,
 ) -> tuple[list[dict], int]:
-    """Función pura: por cada snapshot soft, calcula su CLV contra el cierre fair de
-    Pinnacle. Devuelve (filas, nº descartadas por no tener cierre para ese outcome).
+    """Función pura: por cada snapshot soft, rellena sus dos carriles -- el CLV contra el
+    cierre fair de Pinnacle (validación) y el edge contra el fair de Pinnacle en ese
+    mismo instante (detección). Devuelve (filas, nº descartadas por no tener cierre).
+
+    Una fila sin cierre se descarta entera; una fila sin Pinnacle en vivo se conserva con
+    el carril live a NULL, porque sigue siendo una observación válida para el CLV.
     """
+    live_by_instant = live_by_instant or {}
     rows: list[dict] = []
     skipped = 0
     for s in soft_rows:
@@ -87,6 +127,8 @@ def build_clv_rows(
             continue
 
         commence, captured, soft_odds = s[_S_COMMENCE], s[_S_CAPTURED], s[_S_ODDS]
+        instant_fair = live_by_instant.get((s[_S_EVENT], s[_S_MARKET], captured))
+        live = instant_fair.get(s[_S_OUTCOME]) if instant_fair else None
         hours_to_commence = (commence - captured).total_seconds() / 3600
         closing_last_update = outcome_fair["closing_last_update"]
         closing_captured_at = outcome_fair["closing_captured_at"]
@@ -135,6 +177,12 @@ def build_clv_rows(
                 "clv": clv_val,
                 "is_valid_closing_benchmark": is_valid_closing_benchmark,
                 "snapshot_role": snapshot_role,
+                "pinnacle_live_odds": live["live_odds"] if live else None,
+                "pinnacle_live_fair_prob": live["fair_prob"] if live else None,
+                # Misma fórmula que el CLV pero contra otro benchmark: el fair de este
+                # instante en vez del de cierre. Es lo que la regla de detección compara
+                # con su umbral.
+                "edge_live": clv(soft_odds, live["fair_prob"]) if live else None,
             }
         )
     return rows, skipped
@@ -149,8 +197,11 @@ def build_target_rows(con, target: Target) -> tuple[list[dict], int, list[str]]:
     quedan fuera del cálculo de CLV por completo, no solo cuántas filas).
     """
     fair_by_market = fair_probs_by_market(closing_lines(con, target.sport_key, target.sharp_book))
+    live_by_instant = live_fair_probs_by_instant(
+        pinnacle_live_snapshots(con, target.sport_key, target.sharp_book)
+    )
     soft_rows = soft_snapshots(con, target.sport_key, target.soft_books)
-    rows, skipped = build_clv_rows(soft_rows, fair_by_market, target.sport_key)
+    rows, skipped = build_clv_rows(soft_rows, fair_by_market, target.sport_key, live_by_instant)
     events_without_closing = sorted(
         {s[_S_EVENT] for s in soft_rows if (s[_S_EVENT], s[_S_MARKET]) not in fair_by_market}
     )

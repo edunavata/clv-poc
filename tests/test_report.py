@@ -283,3 +283,95 @@ def test_snapshot_role(tmp_path):
     r_close = next(r for r in rows if r["hours_to_commence"] < 0.5)
     assert r_traj["snapshot_role"] == "trajectory"
     assert r_close["snapshot_role"] == "closing"
+
+
+# --- Carril "live": Pinnacle de-vig del MISMO instante, para la regla de detección ---
+#
+# Este carril es lo único que la detección puede mirar. Se prueba aparte del carril de
+# cierre porque su fallo silencioso más peligroso es el contrario: que se rellene con
+# información posterior al instante (look-ahead) sin que ningún test se entere.
+
+
+def _seed_soft_with_live_pinnacle(con):
+    """Pinnacle y soft en los MISMOS captured_at (una llamada API trae ambos)."""
+    rows = []
+    for hours, pinn_a, pinn_b, soft_a in [(7, 1.90, 1.95, 2.10), (1, 1.80, 2.05, 1.70)]:
+        t = COMMENCE - timedelta(hours=hours)
+        rows += [
+            _row(t, "pinnacle", pinn_a, "Team A"),
+            _row(t, "pinnacle", pinn_b, "Team B"),
+            _row(t, "williamhill", soft_a, "Team A"),
+        ]
+    # Cierre sharp válido, para que las filas tengan también su carril de cierre.
+    t_close = COMMENCE - timedelta(minutes=2)
+    rows += [
+        _row(t_close, "pinnacle", 1.80, "Team A"),
+        _row(t_close, "pinnacle", 2.05, "Team B"),
+    ]
+    insert_snapshot_rows(con, rows)
+
+
+def test_live_fair_prob_uses_pinnacle_of_the_same_instant(tmp_path):
+    con = get_connection(tmp_path / "odds.duckdb")
+    _seed_soft_with_live_pinnacle(con)
+
+    rows, _, _ = build_target_rows(con, TARGET)
+    by_hours = {r["hours_to_commence"]: r for r in rows}
+
+    # A 7h Pinnacle está en 1.90/1.95; el fair de Team A sale de ESE instante, no del cierre.
+    overround_7h = 1 / 1.90 + 1 / 1.95
+    assert by_hours[7.0]["pinnacle_live_odds"] == 1.90
+    assert by_hours[7.0]["pinnacle_live_fair_prob"] == pytest.approx((1 / 1.90) / overround_7h)
+    # A 1h el precio de Pinnacle ya se ha movido -> fair distinto. Si fuese el cierre,
+    # ambos instantes compartirían fair (eso es justo lo que hace pinnacle_fair_prob).
+    assert by_hours[1.0]["pinnacle_live_fair_prob"] != by_hours[7.0]["pinnacle_live_fair_prob"]
+    assert len({r["pinnacle_fair_prob"] for r in rows}) == 1
+
+
+def test_edge_live_is_soft_price_against_live_fair(tmp_path):
+    con = get_connection(tmp_path / "odds.duckdb")
+    _seed_soft_with_live_pinnacle(con)
+
+    rows, _, _ = build_target_rows(con, TARGET)
+    r = next(r for r in rows if r["hours_to_commence"] == 7.0)
+
+    assert r["edge_live"] == pytest.approx(r["soft_odds"] * r["pinnacle_live_fair_prob"] - 1)
+
+
+def test_edge_live_is_null_when_pinnacle_absent_at_that_instant(tmp_path):
+    con = get_connection(tmp_path / "odds.duckdb")
+    _seed_two_outcome_market(con)  # Pinnacle solo en el cierre, soft a 7h/4h/1h
+
+    rows, _, _ = build_target_rows(con, TARGET)
+
+    # Sin backfill ni vecino más cercano: si no hubo Pinnacle en ese captured_at, no hay
+    # detección posible ahí y la fila lo dice con un NULL honesto.
+    assert all(r["edge_live"] is None for r in rows)
+    assert all(r["pinnacle_live_fair_prob"] is None for r in rows)
+    # El carril de cierre sigue intacto: son lanes independientes.
+    assert all(r["clv"] is not None for r in rows)
+
+
+def test_incomplete_pinnacle_market_at_an_instant_yields_null_edge(tmp_path):
+    con = get_connection(tmp_path / "odds.duckdb")
+    t = COMMENCE - timedelta(hours=3)
+    insert_snapshot_rows(
+        con,
+        [
+            # A 3h Pinnacle solo publica Team A: el mercado está incompleto, así que
+            # devig normalizaría sobre un overround falso y el fair saldría inflado.
+            _row(t, "pinnacle", 1.90, "Team A"),
+            _row(t, "williamhill", 2.10, "Team A"),
+            # El mercado completo (2 outcomes) se observa en otros instantes -> ese es
+            # el recuento esperado, deducido del dato y no del deporte.
+            _row(COMMENCE - timedelta(hours=1), "pinnacle", 1.85, "Team A"),
+            _row(COMMENCE - timedelta(hours=1), "pinnacle", 2.00, "Team B"),
+            _row(COMMENCE - timedelta(minutes=2), "pinnacle", 1.80, "Team A"),
+            _row(COMMENCE - timedelta(minutes=2), "pinnacle", 2.05, "Team B"),
+        ],
+    )
+
+    rows, _, _ = build_target_rows(con, TARGET)
+
+    assert len(rows) == 1
+    assert rows[0]["edge_live"] is None
