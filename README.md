@@ -68,6 +68,9 @@ Definidos en `config.yaml`. Añadir una liga nueva es solo editar el YAML:
 |---|---|---|---|
 | `world_cup_2026` | `soccer_fifa_world_cup` | Pinnacle | williamhill, betvictor, winamax_fr, marathonbet |
 | `mls_2026` | `soccer_usa_mls` | Pinnacle | williamhill, betvictor, winamax_fr, marathonbet |
+| `mlb_2026` | `baseball_mlb` | Pinnacle | williamhill, betvictor, winamax_fr, marathonbet |
+
+MLB entra como complemento 2-way al 3-way del fútbol: de-vig más limpio (sin empate) y partidos casi a diario, así que el N efectivo crece más rápido. Los targets de fútbol europeo de verano están en el YAML desactivados — cada target activo cuesta ~240 créditos/mes a cadencia de 3h sobre un presupuesto de 500.
 
 Cobertura confirmada empíricamente el 2026-07-06 (`scripts/check_soft_book_coverage.py`): los 4 soft books tenían precio en los 6 eventos del Mundial consultados.
 
