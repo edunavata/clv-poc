@@ -98,6 +98,13 @@ Responde a LA pregunta del proyecto: ¿hay ventaja o no?
 El taller donde se toquetea la regla: mover el umbral, cambiar cómo se cuentan las
 apuestas repetidas, y ver cuánto cambia el resultado.
 
+- **Las apuestas, una a una**: la lista completa de lo que la regla habría apostado, con
+  la comparación que la disparó (cuota de la casa soft frente a la de Pinnacle en ese
+  mismo momento) y lo que pasó después. Es la forma de comprobar a mano si cada decisión
+  tenía sentido, en vez de fiarse del promedio. La columna *estado* dice por qué algunas
+  no cuentan: **pendiente** = el partido aún no se ha jugado, se espera; **sin cierre
+  válido** = el último precio de Pinnacle se capturó demasiado pronto para servir de vara
+  de medir, y eso sí es un fallo de captura que cuesta observaciones.
 - **Sensibilidad al umbral**: cada punto es una regla más exigente. Mira siempre las
   barras (cuántas apuestas quedan) junto a la línea: exigir más casi siempre "mejora"
   el promedio, pero lo hace quedándose con cuatro apuestas, y cuatro apuestas no

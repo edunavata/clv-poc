@@ -136,6 +136,9 @@ Ejecuta la regla pre-registrada en `config.yaml` sobre lo ya capturado. **Offlin
 # Regla primaria; registra el run en backtest_runs (params + commit, append-only)
 uv run python -m analysis.backtest
 
+# Las apuestas que dispara, una a una: qué se vio, por qué disparó y en qué acabó
+uv run python -m analysis.backtest --list --no-record
+
 # Sensibilidad (nunca es el veredicto)
 uv run python -m analysis.backtest --sweep --no-record
 uv run python -m analysis.backtest --threshold 0.03 --dedup per_episode --no-record
@@ -153,7 +156,7 @@ uv run streamlit run dashboard/app.py
 
 Muestra:
 - **Go / No-Go**: veredicto de la regla pre-registrada (CLV de las apuestas que dispara, intervalo por bootstrap de eventos, triplete snapshots/apuestas/eventos). El promedio global aparece debajo rotulado como *margen medio vs cierre (vig)*, que es lo que realmente mide.
-- **Backtest**: curvas de sensibilidad (umbral, dedup), desglose por book con marathonbet marcado como control interno, e historial de runs registrados.
+- **Backtest**: listado de cada apuesta disparada (cuota soft vs Pinnacle en ese instante, el `edge_live` que la disparó y su CLV posterior, con el motivo de las que no se pudieron medir), curvas de sensibilidad (umbral, dedup), desglose por book con marathonbet marcado como control interno, e historial de runs registrados.
 - **Trayectoria por evento** (evolución de cuotas según se acerca el cierre)
 - **Salud de captura** (capturas por día y sport_key)
 - **Tabla cruda** `clv_snapshots` con filtros
