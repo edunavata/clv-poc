@@ -126,3 +126,52 @@ Lo que el guardrail **no** resuelve: cuando la trayectoria se corta, el cierre s
 gastando en eventos cuya pata de trayectoria nunca se capturó, y esos créditos no producen
 nada. Filtrar el cierre por "¿tengo trayectoria de este evento?" lo arreglaría; no está
 implementado y queda anotado aquí como pendiente.
+
+## La partida que sobra: 95% del cierre no valida nada
+
+Medido sobre el mart: **365 eventos capturados, 17 disparan la regla** (`edge_live ≥ 2%` a
+≥30 min, en un snapshot de trayectoria). Es el 4,7%.
+
+El sondeo de cierre se ejecuta para **todos** los eventos del tablero. Así que el 95,3% del
+gasto de cierre — la partida dominante del presupuesto — produce un benchmark para un
+evento que no tiene ninguna apuesta que validar. No es que sea poco eficiente: no entra en
+el veredicto por ninguna vía.
+
+Filtrar el cierre por "¿este evento tiene ya una apuesta detectada?" es un cambio grande y
+seguro de razonar, pero **no está implementado** (anotado aquí como propuesta):
+
+- Se puede decidir en el momento en que hoy ya se hace el recheck de aplazamientos, justo
+  antes de gastar el crédito (`daemon.run_capture_job`, `/events` coste 0).
+- **No viola la separación detección/validación.** La consulta lee salida de detección
+  (`edge_live`, que solo mira el instante), nunca una columna de cierre, y la apuesta ya
+  está fijada antes de que el sondeo ocurra. La dirección prohibida es la contraria: que la
+  detección vea el cierre.
+- Coste de cierre de `mlb_2026`: de ~12,3 instantes/día a ~1. El presupuesto pasaría de "no
+  cabe ni un target" a "caben los dos con margen", y la partida dominante volvería a ser la
+  trayectoria — que es donde el gasto sí compra apuestas.
+
+Lo que cuesta, y por qué la decisión no es trivial:
+
+- **Es irreversible por evento.** Sin backfill, un evento cuyo cierre no se capturó no se
+  puede validar nunca. Bajar el umbral de la puerta más adelante no recupera el pasado.
+- **Mata el barrido de sensibilidad por debajo del umbral de la puerta.** Mitigación: poner
+  la puerta más abajo que la regla. Eventos con al menos un disparo de trayectoria, por
+  umbral: `≥2%` 17 (4,7%), `≥1,5%` 21 (5,8%), `≥1%` 24 (6,6%), `≥0,5%` 32 (8,8%), `≥0%` 50
+  (13,7%). Una puerta al 1% conserva el barrido hasta el 1% y aun así recorta ~93% del
+  gasto de cierre.
+- **Deja de poder calcularse el CLV medio global** (el número del vig, ~−7%). CLAUDE.md ya
+  dice explícitamente que ese número no es el resultado, así que el coste es de
+  diagnóstico, no de veredicto.
+
+## N requerido, medido
+
+Con las 9 apuestas de `edge-a-v1`: μ = 4,77%, **σ = 9,52%** (por apuesta).
+
+| Objetivo | Fórmula | N eventos |
+|---|---|---|
+| Significancia al 95% | `(1,96 σ/μ)²` | **15** |
+| + potencia 80% | `(2,8 σ/μ)²` | **31** |
+
+Son 22 eventos más que los 9 actuales. A 0,26 eventos/día son ~85 días; con el gasto de
+cierre saneado y ambos targets activos, bastante menos. El techo de 500 créditos/mes es una
+restricción real que hay que documentar, pero **no** hace inalcanzable el N necesario.
