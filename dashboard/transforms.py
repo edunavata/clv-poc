@@ -57,6 +57,69 @@ def bucket_hours(values: pd.DataFrame) -> pd.DataFrame:
     return _add_ci(grouped)
 
 
+CLV_HISTOGRAM_BINS = 40
+
+
+def clv_histogram(values: pd.DataFrame, bins: int = CLV_HISTOGRAM_BINS) -> pd.DataFrame:
+    """Cuenta CLVs por bin y book.
+
+    El binning se hace aquí y no en Vega porque el frame crudo son ~75k filas: mandarlas
+    al navegador para que las agregue en cliente cuelga la página. Bins compartidos entre
+    books para que las barras se puedan apilar y comparar.
+
+    Devuelve: soft_book, bin_start, bin_end, bin_mid, n.
+    """
+    if values.empty:
+        return pd.DataFrame(columns=["soft_book", "bin_start", "bin_end", "bin_mid", "n"])
+
+    edges = np.histogram_bin_edges(values["clv"].to_numpy(), bins=bins)
+    binned = pd.cut(values["clv"], bins=edges, include_lowest=True)
+    counts = (
+        values.assign(_bin=binned)
+        .groupby(["soft_book", "_bin"], observed=True)
+        .size()
+        .reset_index(name="n")
+    )
+    intervals = pd.IntervalIndex(counts["_bin"])
+    return counts.assign(
+        bin_start=intervals.left,
+        bin_end=intervals.right,
+        bin_mid=intervals.mid,
+    ).drop(columns="_bin")
+
+
+def clv_box_stats(values: pd.DataFrame) -> pd.DataFrame:
+    """Resumen de cinco números por book, con bigotes de Tukey.
+
+    Mismo motivo que clv_histogram: los cuartiles se calculan sobre las 75k filas una vez
+    aquí, y al navegador solo viajan cinco números por book.
+
+    Los bigotes acaban en el dato real más lejano dentro de 1.5·IQR (no en la valla), que
+    es la convención del boxplot que sustituye. Los outliers no se pintan: dibujarlos
+    devolvería el frame entero al navegador, que es justo lo que se quiere evitar.
+    """
+    rows = []
+    for book, group in values.groupby("soft_book", observed=True):
+        clv = group["clv"].dropna()
+        if clv.empty:
+            continue
+        q1, median, q3 = clv.quantile([0.25, 0.50, 0.75])
+        fence = 1.5 * (q3 - q1)
+        inside = clv[(clv >= q1 - fence) & (clv <= q3 + fence)]
+        rows.append(
+            {
+                "soft_book": book,
+                "q1": q1,
+                "median": median,
+                "q3": q3,
+                "low": inside.min(),
+                "high": inside.max(),
+                "n": len(clv),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
 def detect_gaps(
     timestamps: pd.DataFrame, expected_interval_hours: dict[str, float]
 ) -> pd.DataFrame:

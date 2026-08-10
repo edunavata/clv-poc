@@ -82,9 +82,10 @@ Responde a LA pregunta del proyecto: ¿hay ventaja o no?
 - **CLV medio por soft book**: el veredicto por casa. Barras por debajo de 0 =
   sus precios son peores que el cierre = sin ventaja. La rayita negra es el
   margen de error; mientras cruce el 0, el veredicto de esa casa no es firme.
-- **Distribución de CLV**: en vez del promedio, TODOS los casos uno a uno.
-  Sirve para ver si dentro de un promedio malo se esconde una minoría de
-  capturas buenas (la "cola" a la derecha del 0).
+- **Distribución de CLV**: en vez del promedio, la forma completa de los datos —
+  dónde está el grueso de los casos y hasta dónde llegan los extremos. Sirve para
+  ver si dentro de un promedio malo se esconde una minoría de capturas buenas (la
+  "cola" a la derecha del 0).
 - **CLV por horizonte al kickoff**: ¿los precios buenos aparecen 24h antes del
   partido, o en la última hora? Si alguna franja horaria vive por encima de 0,
   esa es la ventana donde apostar.

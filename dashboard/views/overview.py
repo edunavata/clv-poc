@@ -31,6 +31,8 @@ from dashboard.transforms import (
     VERDICT_NOT_CAPTURABLE,
     book_stats_frame,
     bucket_hours,
+    clv_box_stats,
+    clv_histogram,
     verdict,
 )
 from dashboard.views.common import chart_help, db_connection
@@ -63,8 +65,8 @@ correcto" de referencia).
 
 DIST_HELP = """
 Arriba: cada caja resume TODOS los CLV de una casa, no solo su media. La línea
-del centro de la caja es el valor típico (mediana); la caja cubre la mitad
-central de los casos; los puntos sueltos son casos raros.
+negra del centro es el valor típico (mediana); la caja cubre la mitad central de
+los casos; los bigotes llegan hasta el caso más extremo que aún no es raro.
 
 Abajo: cuántos snapshots caen en cada rango de CLV. Las barras a la derecha
 del 0% son capturas que batieron al cierre.
@@ -199,7 +201,9 @@ def render() -> None:
 
     st.subheader("Distribución de CLV")
     st.caption("La media puede ocultar una cola positiva explotable (o al revés).")
-    st.altair_chart(clv_distribution(values), width="stretch")
+    st.altair_chart(
+        clv_distribution(clv_box_stats(values), clv_histogram(values)), width="stretch"
+    )
     chart_help(DIST_HELP)
 
     st.subheader("CLV por horizonte al kickoff")
