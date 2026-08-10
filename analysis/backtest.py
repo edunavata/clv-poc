@@ -142,6 +142,67 @@ def validate(bets: pd.DataFrame, mart: pd.DataFrame) -> tuple[pd.DataFrame, int]
     return measurable.copy(), len(joined) - len(measurable)
 
 
+BET_MEASURABLE = "medible"
+BET_PENDING = "pendiente"
+BET_NO_CLOSE = "sin cierre válido"
+
+LEDGER_CLOSE_COLUMNS = [
+    "clv",
+    "is_valid_closing_benchmark",
+    "pinnacle_closing_odds",
+    "pinnacle_closing_last_update",
+]
+
+LEDGER_COLUMNS = [
+    "estado",
+    "sport_key",
+    "event_id",
+    "home_team",
+    "away_team",
+    "market",
+    "outcome",
+    "soft_book",
+    "commence_time",
+    "captured_at",
+    "hours_to_commence",
+    "soft_odds",
+    "pinnacle_live_odds",
+    "pinnacle_live_fair_prob",
+    "edge_live",
+    "pinnacle_closing_odds",
+    "closing_lag_min",
+    "clv",
+]
+
+
+def bet_ledger(
+    mart: pd.DataFrame, rule: DetectionRule, now: datetime | None = None
+) -> pd.DataFrame:
+    """Una fila por apuesta disparada: qué se vio, por qué disparó y en qué acabó.
+
+    Sale de detect() y del mismo join que validate(), así que no puede discrepar del
+    veredicto. Incluye las que no se pudieron medir, con el motivo: 'pendiente' si el
+    partido aún no se ha jugado, 'sin cierre válido' si el cierre se capturó demasiado
+    pronto. Distinguirlos importa porque se arreglan de forma distinta -- un N pequeño
+    por gaps de captura se arregla capturando mejor, uno por falta de disparos no.
+    """
+    bets = detect(detection_frame(mart), rule)
+    ledger = bets.merge(mart[SNAPSHOT_KEY + LEDGER_CLOSE_COLUMNS], on=SNAPSHOT_KEY, how="left")
+
+    reference = pd.Timestamp(now if now is not None else datetime.now(UTC))
+    if reference.tz is not None:
+        reference = reference.tz_convert("UTC").tz_localize(None)
+
+    measurable = ledger["is_valid_closing_benchmark"].fillna(False) & ledger["clv"].notna()
+    estado = pd.Series(BET_NO_CLOSE, index=ledger.index)
+    estado[ledger["commence_time"] > reference] = BET_PENDING
+    estado[measurable] = BET_MEASURABLE
+
+    lag = ledger["commence_time"] - ledger["pinnacle_closing_last_update"]
+    ledger = ledger.assign(estado=estado, closing_lag_min=lag.dt.total_seconds() / 60)
+    return ledger.sort_values("captured_at")[LEDGER_COLUMNS].reset_index(drop=True)
+
+
 def run_backtest(mart: pd.DataFrame, rule: DetectionRule) -> dict:
     """Ciclo entero: detectar, validar y resumir. Es el ÚNICO camino al veredicto.
 
@@ -231,6 +292,32 @@ def _log_summary(rule: DetectionRule, summary: dict) -> None:
         )
 
 
+_LEDGER_HEADER = (
+    f"{'estado':<18}{'book':<13}{'T-h':>7}{'soft':>7}{'pinn':>7}"
+    f"{'edge':>9}{'CLV':>9}  evento | outcome"
+)
+
+
+def _log_ledger(ledger: pd.DataFrame) -> None:
+    """Listado auditable: cada apuesta con la comparación que la disparó y su desenlace."""
+    logger.info("apuestas disparadas: %d", len(ledger))
+    logger.info(_LEDGER_HEADER)
+    for row in ledger.itertuples():
+        logger.info(
+            "%-18s%-13s%7.1f%7.2f%7.2f%9s%9s  %s-%s | %s",
+            row.estado,
+            row.soft_book,
+            row.hours_to_commence,
+            row.soft_odds,
+            row.pinnacle_live_odds,
+            _pct(row.edge_live),
+            _pct(None if pd.isna(row.clv) else row.clv),
+            row.home_team,
+            row.away_team,
+            row.outcome,
+        )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -252,6 +339,12 @@ def main(argv: list[str] | None = None) -> int:
         "--no-record",
         action="store_true",
         help="No escribe en backtest_runs (exploración).",
+    )
+    parser.add_argument(
+        "--list",
+        action="store_true",
+        dest="list_bets",
+        help="Lista cada apuesta disparada: qué se vio, por qué disparó y en qué acabó.",
     )
     args = parser.parse_args(argv)
 
@@ -279,6 +372,8 @@ def main(argv: list[str] | None = None) -> int:
     for current in rules:
         summary = run_backtest(mart, current)
         _log_summary(current, summary)
+        if args.list_bets:
+            _log_ledger(bet_ledger(mart, current))
         if not args.no_record:
             append_backtest_run(con, run_record(current, summary, is_primary))
 

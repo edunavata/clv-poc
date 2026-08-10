@@ -5,7 +5,11 @@ import pandas as pd
 import pytest
 
 from analysis.backtest import (
+    BET_MEASURABLE,
+    BET_NO_CLOSE,
+    BET_PENDING,
     DETECTION_COLUMNS,
+    bet_ledger,
     detect,
     detection_frame,
     run_backtest,
@@ -321,3 +325,64 @@ def test_run_record_serializes_the_rule_so_the_verdict_is_re_derivable():
     assert json.loads(record["rule_params"])["threshold"] == 0.02
     assert record["is_primary_rule"] is True
     assert json.loads(record["by_book"])[0]["soft_book"] == "williamhill"
+
+
+# --- Ledger: qué apuestas disparó la regla, por qué, y en qué acabaron ---
+
+
+def test_ledger_keeps_every_triggered_bet_including_the_unmeasurable_ones():
+    """El veredicto solo puede promediar las medibles, pero auditar la regla exige ver
+    también las que se perdieron: un N pequeño por gaps de captura se arregla capturando
+    mejor, uno por falta de disparos no."""
+    mart = _mart(
+        [
+            _mart_row(5, edge_live=0.03, event_id="evt1", clv=0.04),
+            _mart_row(10, edge_live=0.03, event_id="evt2", valid=False),
+            _mart_row(5, edge_live=0.001, event_id="evt3"),
+        ]
+    )
+
+    ledger = bet_ledger(mart, RULE)
+
+    assert len(ledger) == 2
+    # Orden cronológico por captured_at: evt2 se capturó a T-10h, evt1 a T-5h.
+    assert list(ledger["event_id"]) == ["evt2", "evt1"]
+    assert list(ledger["estado"]) == [BET_NO_CLOSE, BET_MEASURABLE]
+
+
+def test_ledger_separates_a_pending_event_from_a_capture_failure():
+    """Un partido aún sin jugar no es un fallo de captura, y confundirlos haría creer
+    que hay que arreglar el scheduler cuando solo hay que esperar."""
+    mart = _mart([_mart_row(5, edge_live=0.03, valid=False)])
+
+    ledger = bet_ledger(mart, RULE, now=COMMENCE - timedelta(hours=1))
+
+    assert list(ledger["estado"]) == [BET_PENDING]
+
+
+def test_ledger_measurable_rows_match_the_verdict():
+    """Ledger y veredicto salen de la misma detección, así que no pueden discrepar."""
+    mart = _mart(
+        [
+            _mart_row(5, edge_live=0.03, event_id="evt1", clv=0.04),
+            _mart_row(10, edge_live=0.03, event_id="evt2", valid=False),
+        ]
+    )
+
+    ledger = bet_ledger(mart, RULE)
+    summary = run_backtest(mart, RULE)
+
+    assert (ledger["estado"] == BET_MEASURABLE).sum() == summary["n_bets"]
+    assert (ledger["estado"] != BET_MEASURABLE).sum() == summary["n_excluded"]
+
+
+def test_ledger_shows_why_the_rule_fired():
+    """Sin la comparación que disparó (cuota soft vs fair live) el listado no es
+    auditable: no se puede comprobar a mano si la decisión era correcta."""
+    ledger = bet_ledger(_mart([_mart_row(5, edge_live=0.03, clv=0.04)]), RULE)
+
+    row = ledger.iloc[0]
+    assert row["soft_odds"] == 2.10
+    assert row["pinnacle_live_odds"] == 2.00
+    assert row["edge_live"] == 0.03
+    assert row["clv"] == 0.04
