@@ -3,9 +3,12 @@ from datetime import datetime, timedelta
 from storage.db import (
     CLV_COLUMNS_QUERY,
     CLV_SNAPSHOTS_COLUMNS,
+    append_backtest_run,
+    backtest_runs,
     closing_lines,
     get_connection,
     insert_snapshot_rows,
+    mart_rows,
     replace_clv_snapshots,
 )
 
@@ -247,3 +250,65 @@ def test_clv_snapshots_not_recreated_when_schema_is_current(tmp_path):
 
     sports = {r[0] for r in con.execute("SELECT DISTINCT sport_key FROM clv_snapshots").fetchall()}
     assert sports == {"soccer_usa_mls", "baseball_mlb"}
+
+
+def _backtest_run(run_at, mean_clv=0.012, is_primary=True):
+    return {
+        "run_at": run_at,
+        "git_commit": "abc1234",
+        "rule_version": "edge-a-v1",
+        "rule_params": '{"threshold": 0.02}',
+        "is_primary_rule": is_primary,
+        "n_rows": 1000,
+        "n_bets": 23,
+        "n_events": 20,
+        "n_excluded": 2,
+        "mean_clv": mean_clv,
+        "ci_low": -0.01,
+        "ci_high": 0.03,
+        "naive_ci_low": 0.005,
+        "naive_ci_high": 0.019,
+        "hit_rate": 0.52,
+        "by_book": '[{"soft_book": "marathonbet"}]',
+    }
+
+
+def test_backtest_runs_round_trip(tmp_path):
+    con = get_connection(tmp_path / "t.duckdb")
+    append_backtest_run(con, _backtest_run(datetime(2026, 8, 10, 12, 0, 0)))
+
+    stored = backtest_runs(con)
+
+    assert len(stored) == 1
+    assert stored.iloc[0]["rule_version"] == "edge-a-v1"
+    assert stored.iloc[0]["n_events"] == 20
+    assert stored.iloc[0]["rule_params"] == '{"threshold": 0.02}'
+
+
+def test_backtest_runs_is_append_only_and_newest_first(tmp_path):
+    """El historial de veredictos no se sobrescribe: un run viejo sigue siendo evidencia."""
+    con = get_connection(tmp_path / "t.duckdb")
+    append_backtest_run(con, _backtest_run(datetime(2026, 8, 10, 12, 0, 0), mean_clv=0.01))
+    append_backtest_run(con, _backtest_run(datetime(2026, 8, 11, 12, 0, 0), mean_clv=0.02))
+
+    stored = backtest_runs(con)
+
+    assert len(stored) == 2
+    assert stored.iloc[0]["mean_clv"] == 0.02
+
+
+def test_backtest_runs_is_empty_before_any_run(tmp_path):
+    con = get_connection(tmp_path / "t.duckdb")
+
+    assert backtest_runs(con).empty
+
+
+def test_mart_rows_returns_both_lanes(tmp_path):
+    con = get_connection(tmp_path / "t.duckdb")
+    replace_clv_snapshots(con, [_clv_row("soccer_usa_mls")], ["soccer_usa_mls"])
+
+    mart = mart_rows(con)
+
+    assert len(mart) == 1
+    for column in ("clv", "edge_live", "pinnacle_live_fair_prob"):
+        assert column in mart.columns

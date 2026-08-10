@@ -184,6 +184,42 @@ SELECT column_name FROM information_schema.columns
 WHERE table_name = 'clv_snapshots' ORDER BY ordinal_position
 """
 
+# Historial append-only de veredictos. Guarda los parámetros y el commit con el que se
+# produjo cada número para que cualquiera pueda re-derivarlo desde snapshots sin fiarse
+# del informe.
+#
+# Las apuestas detectadas NO se materializan: son un filtro determinista sobre un mart
+# regenerable, así que una tabla de apuestas solo añadiría una segunda copia capaz de
+# quedarse desincronizada.
+BACKTEST_RUNS_SCHEMA = """
+CREATE TABLE IF NOT EXISTS backtest_runs (
+    run_at            TIMESTAMP NOT NULL,
+    git_commit        VARCHAR NOT NULL,
+    rule_version      VARCHAR NOT NULL,
+    rule_params       VARCHAR NOT NULL,   -- JSON, para re-derivar el run exacto
+    is_primary_rule   BOOLEAN NOT NULL,   -- False en los barridos de sensibilidad
+    n_rows            BIGINT NOT NULL,    -- snapshots evaluados
+    n_bets            BIGINT NOT NULL,    -- decisiones tras dedup
+    n_events          BIGINT NOT NULL,    -- N efectivo
+    n_excluded        BIGINT NOT NULL,    -- apuestas sin cierre medible
+    mean_clv          DOUBLE,
+    ci_low            DOUBLE,
+    ci_high           DOUBLE,
+    naive_ci_low      DOUBLE,
+    naive_ci_high     DOUBLE,
+    hit_rate          DOUBLE,
+    by_book           VARCHAR NOT NULL    -- JSON
+)
+"""
+
+INSERT_BACKTEST_RUN = """
+INSERT INTO backtest_runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+"""
+
+MART_ROWS_QUERY = """
+SELECT * FROM clv_snapshots
+"""
+
 
 def get_connection(db_path: str | Path, read_only: bool = False) -> duckdb.DuckDBPyConnection:
     """Abre (o crea) la base DuckDB en db_path y aplica el esquema (idempotente).
@@ -290,3 +326,44 @@ def replace_clv_snapshots(
     for row in rows:
         con.execute(INSERT_CLV_QUERY, [row[col] for col in CLV_SNAPSHOTS_COLUMNS])
     return len(rows)
+
+
+def mart_rows(con: duckdb.DuckDBPyConnection):
+    """El mart entero como DataFrame, con sus dos carriles.
+
+    Punto de entrada único para backtest y dashboard: si cada uno leyera por su cuenta
+    podrían acabar midiendo cosas distintas y enseñando números que no cuadran.
+    """
+    return con.execute(MART_ROWS_QUERY).fetchdf()
+
+
+def append_backtest_run(con: duckdb.DuckDBPyConnection, run: dict) -> None:
+    """Registra un veredicto. Append-only: nunca sobrescribe runs anteriores."""
+    con.execute(BACKTEST_RUNS_SCHEMA)
+    con.execute(
+        INSERT_BACKTEST_RUN,
+        [
+            run["run_at"],
+            run["git_commit"],
+            run["rule_version"],
+            run["rule_params"],
+            run["is_primary_rule"],
+            run["n_rows"],
+            run["n_bets"],
+            run["n_events"],
+            run["n_excluded"],
+            run["mean_clv"],
+            run["ci_low"],
+            run["ci_high"],
+            run["naive_ci_low"],
+            run["naive_ci_high"],
+            run["hit_rate"],
+            run["by_book"],
+        ],
+    )
+
+
+def backtest_runs(con: duckdb.DuckDBPyConnection):
+    """Historial de veredictos, del más reciente al más antiguo. Vacío si no hay tabla."""
+    con.execute(BACKTEST_RUNS_SCHEMA)
+    return con.execute("SELECT * FROM backtest_runs ORDER BY run_at DESC").fetchdf()
