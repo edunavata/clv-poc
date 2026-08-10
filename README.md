@@ -80,9 +80,11 @@ Cobertura confirmada empíricamente el 2026-07-06 (`scripts/check_soft_book_cove
 
 ### Daemon (recomendado)
 
-Proceso de larga duración que descubre eventos cada 12h, programa capturas de trayectoria (cada 3h por target) y un **sondeo de cierre** a 2 minutos antes de cada inicio. Resiliente a reinicios: reconstruye la agenda al arrancar.
+Proceso de larga duración que descubre eventos cada 12h, programa capturas de trayectoria (cada 3h por target) y un **sondeo de cierre** a 3 minutos antes de cada inicio. Resiliente a reinicios: reconstruye la agenda al arrancar.
 
-El sondeo de cierre fue una ráfaga de 6 y 2 minutos hasta 2026-08-11. El punto de 6 min se retiró porque duplicaba la partida más cara del presupuesto sin aportar dato: el benchmark válido tenía mediana 2,0 min y ninguna apuesta de la regla sale de un snapshot de cierre. Coste medido de quitarlo: 12 de 287 eventos (4,2%) perderían el benchmark si falla el sondeo de 2 min, que antes salvaba el de 6.
+El sondeo de cierre fue una ráfaga de 6 y 2 minutos hasta 2026-08-11. El punto de 6 min se retiró porque no aportaba dato, no solo porque era caro: medido sobre 1.731 outcomes en 273 eventos, la cuota de Pinnacle **no se mueve entre -6 y -2 en el 89,1% de los casos** (mediana 0,0%, media 0,113%). La referencia de cierre es estable a resolución de minutos, así que el segundo punto era una copia al doble de precio.
+
+El punto que queda es -3 y no -2 por el misfire: con `misfire_grace_time=90` un job de -2 puede dispararse a -0,5 min, y ahí el mercado empieza a desaparecer (8,7% de las capturas en 0-0,5 min no traen Pinnacle; ya in-play, 16,1%). Con -3 el peor caso cae en -1,5 min, donde faltó Pinnacle el 0,0% de las veces. Coste medido de quedarse con un solo punto: 12 de 287 eventos (4,2%) perderían el benchmark si ese sondeo falla.
 
 ```bash
 uv run python -m scheduler.daemon

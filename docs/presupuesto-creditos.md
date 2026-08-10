@@ -43,7 +43,7 @@ Tres cosas que el modelo viejo no tenía:
    puede recortar con parámetros, solo con menos targets o targets menos densos.
 3. **`solapes`**: la trayectoria sí se adelgaza contra cualquier instante ya aceptado con
    menos de 4 min de diferencia. Con un calendario denso esto recorta trayectoria de
-   forma notable — y al reducir la ráfaga de [6, 2] a [2] el adelgazamiento baja, así que
+   forma notable — y al reducir la ráfaga de [6, 2] a [3] el adelgazamiento baja, así que
    la trayectoria **sube** un poco. Efecto de segundo orden, medido con
    `python -m scheduler.preview`: 5 → 6 capturas de trayectoria en la misma ventana.
 
@@ -62,7 +62,7 @@ cada evento, para no contar aplazamientos dos veces):
 | `mlb_2026` | 137 | 111 | **12,3** |
 | `mls_2026` | 16 | 12 | **1,3** |
 
-Proyección mensual con la ráfaga ya reducida a `[2]` y `poll_interval_hours = 3`, a uptime
+Proyección mensual con la ráfaga ya reducida a `[3]` y `poll_interval_hours = 3`, a uptime
 completo del daemon:
 
 | Target | Cierre/mes | Trayectoria/mes (techo, menos solapes) | Total/mes |

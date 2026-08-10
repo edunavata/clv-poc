@@ -132,8 +132,8 @@ def test_close_kickoffs_do_not_drop_closing_burst(scheduler):
     scheduled = {j.trigger.run_date for j in scheduler.get_jobs() if j.id.startswith("capture_wc_")}
 
     expected_closing = {
-        base - timedelta(minutes=2),
-        base + timedelta(minutes=3) - timedelta(minutes=2),
+        base - timedelta(minutes=3),
+        base + timedelta(minutes=3) - timedelta(minutes=3),
     }
     missing = expected_closing - scheduled
     assert not missing, f"ráfaga de cierre perdida por dedup: {missing}"
@@ -153,7 +153,7 @@ def test_closing_jobs_flagged_so_quota_floor_does_not_block_them(scheduler):
     jobs = [j for j in scheduler.get_jobs() if j.id.startswith("capture_wc_")]
     assert jobs, "no se programó ningún job"
 
-    closing_run_dates = {commence - timedelta(minutes=2)}
+    closing_run_dates = {commence - timedelta(minutes=3)}
     for job in jobs:
         is_closing_arg = job.args[3]
         if job.trigger.run_date in closing_run_dates:
