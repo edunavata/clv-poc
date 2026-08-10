@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import streamlit as st
 
 from config import load_dotenv
-from dashboard.views import events, guide, operations, overview
+from dashboard.views import backtest, events, guide, operations, overview
 
 st.set_page_config(page_title="CLV POC", layout="wide")
 
@@ -28,6 +28,12 @@ load_dotenv()
 
 pages = [
     st.Page(overview.render, title="Go / No-Go", icon=":material/flag:", default=True),
+    st.Page(
+        backtest.render,
+        title="Backtest",
+        icon=":material/science:",
+        url_path="backtest",
+    ),
     st.Page(events.render, title="Trayectorias", icon=":material/show_chart:", url_path="events"),
     st.Page(
         operations.render, title="Operaciones", icon=":material/monitor_heart:",

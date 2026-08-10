@@ -356,3 +356,30 @@ def capture_heatmap(heat: pd.DataFrame) -> alt.Chart:
         )
         .properties(height=140)
     )
+
+
+def sweep_curve(sweep: pd.DataFrame) -> alt.Chart:
+    """Barrido de umbral: CLV medio (línea) y nº de apuestas (barras) a la vez.
+
+    Los dos juntos a propósito. Un umbral alto casi siempre "mejora" el CLV medio,
+    pero enseñar solo esa línea esconde que lo hace quedándose con cuatro apuestas.
+    """
+    base = alt.Chart(sweep).encode(x=alt.X("threshold:Q", title="umbral de edge_live"))
+    bars = base.mark_bar(size=14, opacity=0.35, color=CATEGORICAL[0]).encode(
+        y=alt.Y("n_bets:Q", title="nº de apuestas"),
+        tooltip=[
+            alt.Tooltip("threshold:Q", title="umbral", format=".1%"),
+            alt.Tooltip("n_bets:Q", title="apuestas"),
+            alt.Tooltip("n_events:Q", title="eventos (N efectivo)"),
+            alt.Tooltip("mean_clv:Q", title="CLV medio", format=PCT_FMT),
+        ],
+    )
+    line = base.mark_line(point=True, strokeWidth=2, color=CATEGORICAL[1]).encode(
+        y=alt.Y("mean_clv:Q", title="CLV medio", axis=PCT_AXIS),
+    )
+    band = base.mark_area(opacity=0.15, color=CATEGORICAL[1]).encode(
+        y=alt.Y("ci_low:Q", title="CLV medio"),
+        y2=alt.Y2("ci_high:Q"),
+    )
+    layered = alt.layer(bars, band + line + _zero_rule())
+    return layered.resolve_scale(y="independent").properties(height=300)
