@@ -64,17 +64,19 @@ Almacenamiento local en DuckDB (`data/odds.duckdb`). Sin bases de datos gestiona
 
 Definidos en `config.yaml`. Añadir una liga nueva es solo editar el YAML:
 
-| Target | Sport key | Sharp | Soft books |
-|---|---|---|---|
-| `world_cup_2026` | `soccer_fifa_world_cup` | Pinnacle | williamhill, betvictor, winamax_fr, marathonbet |
-| `mls_2026` | `soccer_usa_mls` | Pinnacle | williamhill, betvictor, winamax_fr, marathonbet |
-| `mlb_2026` | `baseball_mlb` | Pinnacle | williamhill, betvictor, winamax_fr, marathonbet |
+| Target | Sport key | Activo | Sharp | Soft books |
+|---|---|---|---|---|
+| `mls_2026` | `soccer_usa_mls` | **sí** | Pinnacle | williamhill, betvictor, winamax_fr, marathonbet, draftkings, fanduel, betmgm, betrivers, espnbet |
+| `mlb_2026` | `baseball_mlb` | no | Pinnacle | williamhill, betvictor, winamax_fr, marathonbet |
+| `world_cup_2026` | `soccer_fifa_world_cup` | no | Pinnacle | williamhill, betvictor, winamax_fr, marathonbet |
 
-MLB entra como complemento 2-way al 3-way del fútbol: de-vig más limpio (sin empate) y partidos casi a diario, así que el N efectivo crece más rápido. Los targets de fútbol europeo de verano están en el YAML desactivados.
+**MLS es el único target activo** (2026-08-11). MLB se apagó por medición, no por presupuesto: se activó con el argumento "partidos a diario, el N efectivo crece más rápido" y resultó falso — 288 eventos capturados dieron 5 de veredicto con 504 llamadas (9,9 eventos por 1.000 créditos) frente a 4 con 171 de MLS (23,4). Un calendario denso gasta la mayoría de sus llamadas en ráfagas de cierre que se solapan entre sí, y el 2-way da menos selecciones por evento que el 3-way.
 
-El coste de un target **no** lo fija su cadencia, lo fija la densidad de su calendario: el sondeo de cierre cuesta 1 crédito por instante de kickoff distinto y nunca se adelgaza. `mlb_2026` cuesta ~570 créditos/mes a 3h (de los cuales ~370 son solo cierre) frente a ~275 de `mls_2026`, sobre un presupuesto de 500. **La config actual con ambos activos no cabe.** Modelo completo, medición por target y combinaciones que sí caben: [docs/presupuesto-creditos.md](docs/presupuesto-creditos.md). Antes de activar un target nuevo, contar sus instantes de kickoff por día con `python -m scheduler.preview` (0 créditos).
+El coste de un target **no** lo fija su cadencia, lo fija la densidad de su calendario: el sondeo de cierre cuesta 1 crédito por instante de kickoff distinto y nunca se adelgaza. `mlb_2026` cuesta ~580-627 créditos/mes a 3h frente a ~210 de `mls_2026`, sobre un presupuesto de 500 — MLB solo ya no cabe. Modelo completo y medición por target: [docs/presupuesto-creditos.md](docs/presupuesto-creditos.md). Antes de activar un target nuevo, contar sus instantes de kickoff por día con `python -m scheduler.preview` (0 créditos).
 
-Cobertura confirmada empíricamente el 2026-07-06 (`scripts/check_soft_book_coverage.py`): los 4 soft books tenían precio en los 6 eventos del Mundial consultados.
+Las 9 soft books de MLS cuestan lo mismo que 4: `coste = len(markets) × ceil(len(bookmakers) / 10)`, así que 10 casas por llamada siguen siendo 1 crédito. Es el único lever que sube el N efectivo sin gastar más — la curva de eventos disparados por número de soft books es lineal (~+4 por casa) y no satura a 4. Las 5 nuevas se eligieron a priori por ser retail US de alto volumen, antes de mirar qué dispara cada una, y no se retiró ninguna de las 4 viejas.
+
+Cobertura confirmada con llamadas reales: 2026-07-06 los 4 soft books originales tenían precio en los 6 eventos del Mundial consultados; 2026-08-11 (1 crédito, 30 eventos MLS) `fanduel` y `betrivers` al 100%, `betmgm` 96,7%, `winamax_fr` 93,3%, `draftkings` y `espnbet` al 50% — que es el mismo 50% de Pinnacle, los eventos a corto plazo, el único horizonte donde hay sharp con el que comparar. Ambas verificaciones con `scripts/check_soft_book_coverage.py`.
 
 ## Modos de captura
 
