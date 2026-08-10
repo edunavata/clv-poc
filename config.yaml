@@ -64,11 +64,33 @@ targets:
     markets:
       - h2h
     sharp_book: pinnacle
+    # 9 soft + 1 sharp = 10 casas = ceil(10/10) = 1 región = 1 crédito por llamada, el
+    # MISMO coste que con 4. Los slots eran gratis y estaban sin usar.
+    #
+    # Cobertura verificada con llamada real 2026-08-11 (1 crédito, 30 eventos MLS en el
+    # tablero), % de esos 30 eventos con precio publicado:
+    #   williamhill 100  marathonbet 100  fanduel 100  betrivers 100  betmgm 96,7
+    #   winamax_fr 93,3  draftkings 50  espnbet 50  betvictor 30      [pinnacle 50]
+    # El 50% de draftkings/espnbet es el mismo 50% de pinnacle: son los 15 eventos a corto
+    # plazo. Confirmado sobre la DB -- pinnacle cae de 815 observaciones a <24h a 176 a más
+    # de 7 días, así que las casas al 50% cubren el horizonte donde SÍ hay sharp con el que
+    # comparar, que es el único donde edge_live puede existir. betvictor al 30% es el mismo
+    # efecto, más marcado.
+    #
+    # Las 5 nuevas se eligieron a priori (retail US de alto volumen) ANTES de mirar qué
+    # dispara cada una. Y ninguna de las 4 viejas se retira: winamax_fr dispara 0 eventos
+    # en el mart y se queda, porque quitarla por rendimiento sería ajustar el universo de
+    # la muestra al resultado.
     soft_books:
       - williamhill
       - betvictor
       - winamax_fr
       - marathonbet
+      - draftkings
+      - fanduel
+      - betmgm
+      - betrivers
+      - espnbet
     poll_interval_hours: 3
 
   # MLB -- APAGADO 2026-08-11 por rendimiento, no solo por presupuesto. Se activó con el
