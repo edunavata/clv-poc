@@ -15,6 +15,10 @@ from dashboard.queries import (
 from dashboard.transforms import detect_gaps, heatmap_frame
 from dashboard.views.common import chart_help, db_connection
 
+# Tope de filas por tabla: st.dataframe serializa entero al navegador, y el mart va por
+# las 100k filas. Se filtra para auditar un caso concreto, no para leerlo todo.
+TABLE_ROW_CAP = 1000
+
 HEATMAP_HELP = """
 Cada celda es un día para un deporte. El color dice cuántas veces capturamos
 precios ese día comparado con lo que tocaba (cada 3 horas = 8 al día).
@@ -130,7 +134,12 @@ def render() -> None:
         if role_filter:
             filtered = filtered[filtered["snapshot_role"].isin(role_filter)]
         st.caption(f"{len(filtered)} de {len(raw)} filas.")
-        st.dataframe(filtered, width="stretch", hide_index=True)
+        st.dataframe(filtered.head(TABLE_ROW_CAP), width="stretch", hide_index=True)
+        if len(filtered) > TABLE_ROW_CAP:
+            st.caption(
+                f"Mostrando las {TABLE_ROW_CAP:,} más recientes; afina los filtros para ver "
+                "el resto."
+            )
 
     st.subheader("Datos: cuotas crudas capturadas (snapshots)")
     st.caption(
@@ -159,6 +168,9 @@ def render() -> None:
         ) | filtered_odds["away_team"].str.contains(odds_event, case=False)
         filtered_odds = filtered_odds[mask]
     st.caption(f"{len(filtered_odds)} de {len(raw_odds)} filas.")
-    st.dataframe(filtered_odds.head(1000), width="stretch", hide_index=True)
-    if len(filtered_odds) > 1000:
-        st.caption("Mostrando las 1.000 más recientes; afina los filtros para ver el resto.")
+    st.dataframe(filtered_odds.head(TABLE_ROW_CAP), width="stretch", hide_index=True)
+    if len(filtered_odds) > TABLE_ROW_CAP:
+        st.caption(
+            f"Mostrando las {TABLE_ROW_CAP:,} más recientes; afina los filtros para ver "
+            "el resto."
+        )
