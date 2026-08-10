@@ -19,7 +19,7 @@ min_remaining_credits: 20
 #   threshold 0.02  -- al 2% quedaban 23 apuestas en 20 eventos (M0). Por debajo (1%) se
 #                      entra en el error típico del de-vig multiplicativo y se cuela
 #                      ruido; por encima (3%) el N efectivo cae a 14 eventos.
-#   min_minutes_to_commence 30 -- fuera la ráfaga T-6/T-2: apostar ahí es apostar casi al
+#   min_minutes_to_commence 30 -- fuera el sondeo de cierre (T-2): apostar ahí es casi al
 #                      precio de cierre, con CLV ~0 por construcción. En M0 el 30,8% de
 #                      los disparos al 2% caían a 15 min o menos del pitido.
 #   dedup first_per_selection -- polls seguidos de la misma selección son una oportunidad
@@ -79,8 +79,14 @@ targets:
 
   # --- Fútbol de verano en temporada (3-way) -- DESHABILITADOS hasta que ---
   # --- caduque world_cup (~19 jul) y se verifique cobertura por casa.     ---
-  # --- Encender de uno en uno vigilando x-requests-remaining (~240 cr/mes  ---
-  # --- por target activo a interval=3h; presupuesto free tier = 500/mes).  ---
+  #
+  # OJO al coste antes de encender nada: NO son ~240 cr/mes por target. Ese modelo viejo
+  # solo contaba trayectoria e ignoraba el sondeo de cierre, que cuesta 1 crédito por
+  # instante de kickoff distinto y no depende de poll_interval_hours. Lo que fija el
+  # precio de un target es la densidad de su calendario: mlb_2026 ~570 cr/mes a 3h,
+  # mls_2026 ~275. Presupuesto free tier = 500/mes, así que mlb+mls ya no cabe.
+  # Contar instantes de kickoff/día con `python -m scheduler.preview` (0 créditos) antes
+  # de activar. Ver docs/presupuesto-creditos.md.
 
   - name: brazil_serie_a_2026
     active: false

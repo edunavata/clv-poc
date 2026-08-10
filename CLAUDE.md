@@ -71,7 +71,9 @@ No se deja acumular un working tree con muchos cambios sin confirmar. Cada incre
 
 ## Estado del veredicto (2026-08-10)
 
-Regla `edge-a-v1` sobre 103.900 filas del mart: **9 apuestas en 9 eventos**, CLV medio +4,77%, IC95 clusterizado **[−0,79%, +11,08%]** — cruza 0, así que **inconcluso a este N**, no negativo. Detalle, sensibilidad y protocolo de la próxima evaluación en `docs/veredicto-edge-a.md`. El cuello de botella es el N efectivo (~0,26 eventos/día al ritmo actual); llegar a 30 eventos pide ~80 días más de captura, no más cadencia (no cabe en el tier gratuito).
+Regla `edge-a-v1` sobre 103.900 filas del mart: **9 apuestas en 9 eventos**, CLV medio +4,77%, IC95 clusterizado **[−0,79%, +11,08%]** — cruza 0, así que **inconcluso a este N**, no negativo. Detalle, sensibilidad y protocolo de la próxima evaluación en `docs/veredicto-edge-a.md`. El cuello de botella es el N efectivo (~0,26 eventos/día al ritmo actual); llegar a 30 eventos pide ~80 días más de captura.
+
+**Coste de captura (corregido 2026-08-11)**: el sondeo de cierre cuesta 1 crédito por instante de kickoff distinto y **no** depende de `poll_interval_hours`, así que el precio de un target lo fija la densidad de su calendario, no la cadencia. El modelo viejo ("~240 cr/mes por target a 3h") solo contaba trayectoria y subestimaba el gasto ~3×. Con MLB y MLS activos son ~845 cr/mes sobre un presupuesto de 500: **la config actual no cabe**. Antes de activar o acelerar cualquier target, leer `docs/presupuesto-creditos.md` y contar instantes de kickoff con `python -m scheduler.preview` (0 créditos).
 
 ## Qué está fuera de alcance salvo que se diga lo contrario explícitamente
 

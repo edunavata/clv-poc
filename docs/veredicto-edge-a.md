@@ -185,12 +185,20 @@ es decir ~0,26 eventos/día.
 
 - Para 30 eventos (mínimo con el que el bootstrap por evento empieza a discriminar):
   **~80 días más** al ritmo actual, o más deportes activos en paralelo.
-- Restricción de cuota real, medida hoy con `get_usage()` (endpoint de coste 0):
-  **332 créditos usados de 500, quedan 168** para lo que resta de mes. A intervalo de 3h
-  un target cuesta ~240 créditos/mes en el peor caso (8 polls/día × 30), así que el tier
-  gratuito no da para acelerar la cadencia: pasar a 1h triplicaría el gasto por target.
-- La alternativa barata es alargar la captura, no acelerarla: mismo coste mensual, N
-  creciendo linealmente.
+- Restricción de cuota real, medida con `get_usage()` (endpoint de coste 0):
+  **332 créditos usados de 500** el 2026-08-10; **336 de 500** el 2026-08-11.
+- **Corrección (2026-08-11)**: el modelo de coste que había aquí —"~240 créditos/mes por
+  target a intervalo de 3h (8 polls/día × 30)"— solo contaba la trayectoria e ignoraba el
+  sondeo de cierre, que cuesta 1 crédito por instante de kickoff distinto y no depende de
+  la cadencia. Con MLB activo el cierre era el 72% del gasto: 226 llamadas de cierre
+  frente a 86 de trayectoria en agosto 1-9. El gasto real era ~1.040/mes, no ~480. Modelo
+  correcto y medición por target en [presupuesto-creditos.md](presupuesto-creditos.md).
+- Eso invierte la conclusión de este bullet: acelerar la cadencia es **más barato** de lo
+  que se pensaba (el término que domina no escala con ella), y activar un target denso es
+  mucho más caro. Lo que no cabe en el tier gratuito es tener MLB y MLS a la vez, no una
+  cadencia más rápida.
+- La alternativa barata sigue siendo alargar la captura: mismo coste mensual, N creciendo
+  linealmente.
 - **Y una palanca que no cuesta créditos**: el 40% de las apuestas disparadas se pierde
   al validar por fallos de captura (ver arriba), casi todo por el apagón de 4 días. Con
   uptime del daemon esas 8 habrían sido observaciones válidas — 17 en vez de 9. Vigilar

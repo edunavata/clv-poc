@@ -8,7 +8,7 @@ Sistema de detección de edges en apuestas deportivas basado en **Closing Line V
 
 El objetivo no es "encontrar edge", es **medir si existe y si es capturable**. Un resultado nulo bien enmarcado es un resultado válido del POC.
 
-1. **Captura** — snapshots de Pinnacle y las soft books en la misma llamada, cada 3h más una ráfaga antes del kickoff.
+1. **Captura** — snapshots de Pinnacle y las soft books en la misma llamada, cada 3h más un sondeo de cierre justo antes del kickoff.
 2. **Detección** — una **regla** mecánica marca qué snapshots habrían sido apuestas, usando *solo* información disponible en ese instante: cuota soft frente al fair de-vig de Pinnacle en el mismo `captured_at`.
 3. **Validación** — el cierre se une **después**, ya con las apuestas fijadas, y se mide su CLV.
 4. **Veredicto** — ¿el CLV medio de esas apuestas es positivo, con un intervalo que remuestrea **eventos** (no filas)?
@@ -70,7 +70,9 @@ Definidos en `config.yaml`. Añadir una liga nueva es solo editar el YAML:
 | `mls_2026` | `soccer_usa_mls` | Pinnacle | williamhill, betvictor, winamax_fr, marathonbet |
 | `mlb_2026` | `baseball_mlb` | Pinnacle | williamhill, betvictor, winamax_fr, marathonbet |
 
-MLB entra como complemento 2-way al 3-way del fútbol: de-vig más limpio (sin empate) y partidos casi a diario, así que el N efectivo crece más rápido. Los targets de fútbol europeo de verano están en el YAML desactivados — cada target activo cuesta ~240 créditos/mes a cadencia de 3h sobre un presupuesto de 500.
+MLB entra como complemento 2-way al 3-way del fútbol: de-vig más limpio (sin empate) y partidos casi a diario, así que el N efectivo crece más rápido. Los targets de fútbol europeo de verano están en el YAML desactivados.
+
+El coste de un target **no** lo fija su cadencia, lo fija la densidad de su calendario: el sondeo de cierre cuesta 1 crédito por instante de kickoff distinto y nunca se adelgaza. `mlb_2026` cuesta ~570 créditos/mes a 3h (de los cuales ~370 son solo cierre) frente a ~275 de `mls_2026`, sobre un presupuesto de 500. **La config actual con ambos activos no cabe.** Modelo completo, medición por target y combinaciones que sí caben: [docs/presupuesto-creditos.md](docs/presupuesto-creditos.md). Antes de activar un target nuevo, contar sus instantes de kickoff por día con `python -m scheduler.preview` (0 créditos).
 
 Cobertura confirmada empíricamente el 2026-07-06 (`scripts/check_soft_book_coverage.py`): los 4 soft books tenían precio en los 6 eventos del Mundial consultados.
 
@@ -78,7 +80,9 @@ Cobertura confirmada empíricamente el 2026-07-06 (`scripts/check_soft_book_cove
 
 ### Daemon (recomendado)
 
-Proceso de larga duración que descubre eventos cada 12h, programa capturas de trayectoria (cada 3h por target) y una **ráfaga de cierre** a 6 y 2 minutos antes de cada inicio. Resiliente a reinicios: reconstruye la agenda al arrancar.
+Proceso de larga duración que descubre eventos cada 12h, programa capturas de trayectoria (cada 3h por target) y un **sondeo de cierre** a 2 minutos antes de cada inicio. Resiliente a reinicios: reconstruye la agenda al arrancar.
+
+El sondeo de cierre fue una ráfaga de 6 y 2 minutos hasta 2026-08-11. El punto de 6 min se retiró porque duplicaba la partida más cara del presupuesto sin aportar dato: el benchmark válido tenía mediana 2,0 min y ninguna apuesta de la regla sale de un snapshot de cierre. Coste medido de quitarlo: 12 de 287 eventos (4,2%) perderían el benchmark si falla el sondeo de 2 min, que antes salvaba el de 6.
 
 ```bash
 uv run python -m scheduler.daemon
@@ -108,7 +112,12 @@ Confirma la ruta de `uv` con `which uv` antes de instalarla — el PATH mínimo 
 
 ## Guardrail de coste
 
-Antes de gastar crédito real, `capture.py` llama al endpoint gratuito `/sports` para leer la cuota restante y aborta si el margen post-llamada caería por debajo de `min_remaining_credits` (config.yaml). El cierre **nunca** se sacrifica por el guardrail — si hay que recortar, se recorta trayectoria primero.
+Antes de gastar crédito real, `capture.py` llama al endpoint gratuito `/sports` para leer la cuota restante. Dos suelos:
+
+- **duro** (`remaining < coste`): aborta cualquier captura, sea cierre o trayectoria. Sin crédito no hay llamada.
+- **blando** (`min_remaining_credits` en config.yaml): reserva que solo el cierre puede gastar. Si hay que recortar, se recorta trayectoria primero.
+
+Ese orden es deliberado: un evento entra en el veredicto solo si tiene **ambas patas** — apuesta detectada en trayectoria y benchmark de cierre válido. Con la cuota justa, gastar en trayectoria crea apuestas que ya no se podrán validar; gastar en cierre completa pares cuya primera pata ya está pagada.
 
 El cliente en `client/odds_api.py` tiene `dry_run=True` por defecto en cualquier método que consuma cuota. Solo gasta crédito si se pasa `dry_run=False` explícitamente.
 
