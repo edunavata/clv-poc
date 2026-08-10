@@ -30,10 +30,11 @@ primary_rule:
   dedup_policy: first_per_selection
   min_minutes_to_commence: 30
 
-# SOLO mlb_2026 ACTIVO (2026-08-11). El presupuesto free tier son 500 cr/mes y MLB solo
-# ya proyecta ~627 (medido: 20,9 llamadas/día sobre 24 días de captura real). Todo lo
-# demás va a active: false porque no cabe nada más, no porque no interese.
-# Ver docs/presupuesto-creditos.md.
+# SOLO mls_2026 ACTIVO (2026-08-11). El free tier son 500 cr/mes; MLS proyecta ~210, así
+# que sobra margen. MLB queda fuera porque medido rinde 2,4x peor por crédito Y no cabe
+# solo (~580-627). Los demás, apagados por presupuesto. Ver docs/presupuesto-creditos.md,
+# y contar instantes de kickoff con `python -m scheduler.preview` (0 créditos) antes de
+# encender nada.
 targets:
   # Mundial acabado: último kickoff 2026-07-19. Sin calendario vivo no gastaría crédito
   # de todos modos, pero se apaga para que `preview` no lo cuente.
@@ -52,13 +53,13 @@ targets:
       - marathonbet
     poll_interval_hours: 3   # cadencia global de trayectoria del daemon (por sport_key)
 
-  # MLS apagado por presupuesto, NO por rendimiento. Medido sobre el mart actual, es el
-  # target más eficiente de los dos: 4 eventos de veredicto con 171 llamadas (23,4 por
-  # 1.000 créditos) frente a 5 con 504 de MLB (9,9). Su calendario es disperso, así que
-  # casi todo su gasto va a trayectoria en vez de a ráfagas de cierre. Si se decide
-  # invertir la elección, este es el flag.
+  # MLS -- EL ÚNICO ACTIVO. Es el target más eficiente medido sobre el mart: 4 eventos de
+  # veredicto con 171 llamadas (23,4 por 1.000 créditos) frente a 5 con 504 de MLB (9,9).
+  # Calendario disperso => casi todo el gasto va a trayectoria en vez de a ráfagas de
+  # cierre solapadas, y el mercado 3-way da más selecciones por evento que el 2-way de MLB.
+  # Coste proyectado ~210 cr/mes, así que cabe en los 500 con ~290 de margen.
   - name: mls_2026
-    active: false
+    active: true
     sport_key: soccer_usa_mls
     markets:
       - h2h
@@ -70,13 +71,14 @@ targets:
       - marathonbet
     poll_interval_hours: 3
 
-  # MLB -- ACTIVO. Complemento 2-way al 3-way del fútbol: de-vig limpio (sin empate),
-  # partidos casi a diario hasta octubre (N crece rápido), Pinnacle muy sharp, y el
-  # slate US se agrupa de tarde-noche => 1 poll captura muchos cierres.
-  # Cobertura PENDIENTE de verificar (scripts/check_soft_book_coverage.py). OJO:
-  # winamax_fr probablemente cotice pocos partidos aquí; la 1a captura lo confirma.
+  # MLB -- APAGADO 2026-08-11 por rendimiento, no solo por presupuesto. Se activó con el
+  # argumento "partidos a diario => N crece rápido", y medido es falso: 288 eventos
+  # capturados dieron 5 de veredicto con 504 llamadas (9,9 por 1.000 créditos), 2,4 veces
+  # peor que MLS. El calendario denso gasta 16,3 de sus 20,9 llamadas/día en ráfagas de
+  # cierre que se solapan entre sí, y el 2-way da menos selecciones por evento.
+  # Además solo MLB proyecta ~580-627 cr/mes, por encima del free tier de 500.
   - name: mlb_2026
-    active: true
+    active: false
     sport_key: baseball_mlb
     markets:
       - h2h
