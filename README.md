@@ -58,7 +58,7 @@ scripts/     → utilidades de verificación y diagnóstico
 config.yaml  → targets activos (liga + sharp + soft books) y la regla de detección pre-registrada
 ```
 
-Almacenamiento local en DuckDB (`data/odds.duckdb`). Sin bases de datos gestionadas ni infraestructura cloud en esta fase.
+Almacenamiento local en DuckDB (`data/odds.duckdb`). Sin bases de datos gestionadas ni infraestructura cloud en esta fase. Las tres tablas y por qué cada una se escribe distinto: [`docs/modelo-datos.md`](docs/modelo-datos.md).
 
 ## Targets activos
 
@@ -179,4 +179,5 @@ uv run python scripts/verify_pinnacle.py
 ## Documentación
 
 - [`docs/veredicto-edge-a.md`](docs/veredicto-edge-a.md) — veredicto vigente, sensibilidad y protocolo de la próxima evaluación.
+- [`docs/modelo-datos.md`](docs/modelo-datos.md) — las tres tablas, los dos carriles del mart y el grano de `backtest_runs`.
 - `CLAUDE.md` — contexto completo del proyecto: terminología (Edge A/B, CLV, sharp/soft), principios de decisión, convenciones técnicas y guardrails.
