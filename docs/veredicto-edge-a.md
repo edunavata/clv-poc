@@ -177,6 +177,74 @@ Matiz honesto a favor: el muestreo no es ciego, está sesgado hacia ventanas gra
 lentas (movimientos por noticia), y la ráfaga de cierre cae en la zona de más
 actividad. Encontrar edge a pesar del muestreo grueso sería un hallazgo fuerte.
 
+## Descomposición del +4,77%: casi todo es hueco estático, no rezago corregido
+
+Añadido 2026-08-11, a raíz de una revisión externa del PR de coste. Es el análisis que más
+matiza el resultado y no estaba hecho.
+
+`edge_live` y `clv` usan la **misma** cuota soft y difieren solo en el benchmark de
+Pinnacle: el fair del instante frente al fair de cierre. Así que `clv − edge_live` mide
+exactamente una cosa: **cuánto se movió Pinnacle a nuestro favor entre la detección y el
+cierre**. Ese movimiento es el mecanismo de Edge A. El resto es un hueco de precio que ya
+estaba ahí cuando se detectó.
+
+| Componente | Media |
+|---|---|
+| `edge_live` — hueco estático en el instante de detección | **+3,51%** |
+| movimiento de Pinnacle a favor (`clv − edge_live`) | **+1,26%** (mediana +0,82%) |
+| `clv` — total | **+4,77%** |
+
+Y el movimiento se sostiene entero sobre una apuesta: **quitando el outlier de +25,28%, el
+movimiento medio de Pinnacle es −1,03%.** Es decir, en 8 de las 9 apuestas Pinnacle no se
+movió hacia nosotros de media; se movió en contra.
+
+Consecuencia: los ~3,5 puntos que dominan el resultado son un diferencial de precio
+persistente entre la soft book y Pinnacle, no una ineficiencia que el mercado corrige
+después. Y ese diferencial persistente es precisamente donde vive la limitación que
+`analysis/report.py` ya documenta: el de-vig multiplicativo sobre un h2h de 3 vías con
+outcomes incompletos sesga el fair. **No se puede distinguir hoy** un edge real de un
+artefacto de de-vig, y el pipeline no da para separarlos a este N.
+
+Corolarios sobre estadísticos que parecen apoyar el resultado y no lo hacen tanto:
+
+- **Hit-rate 8/9.** Un test de signos daría p = 0,039 a dos colas, que parece fuerte. Pero
+  es en buena medida mecánico: la regla selecciona `edge_live ≥ 2%`, así que si Pinnacle no
+  se mueve, `clv ≈ edge_live > 0` **por construcción**. El hit-rate mide sobre todo que el
+  hueco estático sobrevive al cierre, no que exista rezago.
+- **Jackknife de la media**: quitando cada apuesta, la media va de **+2,21%** (sin el
+  outlier) a **+6,79%** (sin el −11,36%). Mediana +3,57%. El signo es estable; la magnitud
+  no.
+
+### CLV por casa, y el control interno funcionando
+
+| Casa | Apuestas | CLV medio |
+|---|---|---|
+| `betvictor` | 2 | +12,65% |
+| `williamhill` | 4 | +4,24% |
+| `marathonbet` | 3 | **+0,23%** |
+
+`marathonbet` es el control near-sharp declarado en CLAUDE.md, y sale en **+0,23% ≈ 0**,
+que es exactamente lo que predice la tesis para una casa que no rezaga. Es la primera
+señal de validez de constructo que da el pipeline, y viene de un control fijado a priori.
+
+Pero abre dos problemas de método que hay que resolver **antes** de la próxima evaluación,
+no después de ver el resultado:
+
+1. **El control está dentro del tratamiento.** `marathonbet` está en `soft_books`, así que
+   sus 3 apuestas a CLV≈0 entran en la media pre-registrada y la diluyen. Excluirlo daría
+   +7,04% sobre 6 apuestas — y ese número es **post-hoc, no es veredicto**, se anota solo
+   para dejar constancia de cuánto pesa la decisión. Que un control declarado cuente como
+   tratamiento es un defecto de la especificación, pero corregirlo ahora que ya se sabe
+   que sube la media sería ajustar la regla al resultado. Se decide y se pre-registra para
+   la siguiente evaluación, con la elección escrita antes de recalcular nada.
+2. **Añadir casas cambia la población, no solo el N.** El 2026-08-11 `mls_2026` pasó de 4 a
+   9 soft books (coste 0, ver [presupuesto-creditos.md](presupuesto-creditos.md)). Los
+   parámetros de `edge-a-v1` no se tocan, pero el universo del que sale la muestra sí. Y
+   hay un riesgo dirigido: `fanduel`, `draftkings` y `betmgm` son casas de alto volumen, y
+   si resultan near-sharp aportarán disparos con CLV≈0 como `marathonbet`, subiendo el N y
+   bajando la media a la vez. El prior "retail US de alto volumen ⇒ rezaga" no está
+   verificado; es una hipótesis, y las 5 casas nuevas son su test.
+
 ## Qué haría falta para concluir
 
 El cuello de botella no es la calidad de la señal, es el N efectivo: **9 eventos**. Con
@@ -207,7 +275,25 @@ es decir ~0,26 eventos/día.
 Protocolo pre-registrado para la siguiente evaluación, escrito **ahora** para que no se
 pueda ajustar después: repetir `edge-a-v1` sin cambios cuando el N efectivo alcance 30
 eventos, y reportar ese intervalo como veredicto. El barrido de umbral seguirá siendo
-sensibilidad.
+sensibilidad. Y con los números de σ = 9,52% medidos aquí, los umbrales de N son
+**15 eventos** para significancia al 95% y **31** para potencia 80% — los 30 de arriba son
+el número correcto por casualidad, no por cálculo.
+
+Tres cláusulas añadidas el 2026-08-11, antes de tener un solo dato nuevo:
+
+1. **Cohortes de casas separadas.** El 2026-08-11 `mls_2026` pasó de 4 a 9 soft books, así
+   que el veredicto reportará la cohorte de 4 casas y la de 9 **por separado**, y solo
+   después el pooled. Mezclarlas sin más convertiría un cambio de población en un cambio de
+   resultado sin que nada avisara.
+2. **La decisión sobre `marathonbet` se toma antes de recalcular.** Está declarado control
+   near-sharp y está dentro de `soft_books`. La opción por defecto es **dejarlo dentro** —
+   es lo que dice la regla pre-registrada, y sacarlo ahora que se sabe que sube la media
+   sería ajuste al resultado. Si se decide sacarlo, se escribe aquí con fecha, se le cambia
+   la versión a la regla (`edge-a-v2`) y el resultado viejo no se borra.
+3. **La descomposición `clv − edge_live` se reporta siempre**, junto con la media. Un
+   resultado positivo cuyo movimiento de Pinnacle sea ≈0 no es evidencia de rezago, es un
+   hueco de precio persistente compatible con sesgo de de-vig, y hay que decirlo en la misma
+   frase que el número.
 
 ## Cómo re-derivar esto
 
