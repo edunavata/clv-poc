@@ -70,7 +70,9 @@ Definidos en `config.yaml`. Añadir una liga nueva es solo editar el YAML:
 | `mlb_2026` | `baseball_mlb` | no | Pinnacle | williamhill, betvictor, winamax_fr, marathonbet |
 | `world_cup_2026` | `soccer_fifa_world_cup` | no | Pinnacle | williamhill, betvictor, winamax_fr, marathonbet |
 
-**MLS es el único target activo** (2026-08-11). MLB se apagó por medición, no por presupuesto: se activó con el argumento "partidos a diario, el N efectivo crece más rápido" y resultó falso — 288 eventos capturados dieron 5 de veredicto con 504 llamadas (9,9 eventos por 1.000 créditos) frente a 4 con 171 de MLS (23,4). Un calendario denso gasta la mayoría de sus llamadas en ráfagas de cierre que se solapan entre sí, y el 2-way da menos selecciones por evento que el 3-way.
+**MLS es el único target activo** (2026-08-11). Dos razones aguantan: MLS cabe en el presupuesto (~210 créditos/mes frente a ~580-627 de MLB, sobre 500) y su mercado 3-way da más selecciones por evento que el 2-way del béisbol. La primera sale de contar instantes de kickoff, no de resultados, así que es la sólida.
+
+Lo que **no** aguanta como prueba, aunque apunte igual: el cociente de eventos de veredicto por crédito (23,4 de MLS frente a 9,9 de MLB) descansa en N=4 y N=5 eventos. Sirve para sospechar que el argumento con el que se activó MLB —"partidos a diario, el N efectivo crece más rápido"— era falso, no para darlo por refutado.
 
 El coste de un target **no** lo fija su cadencia, lo fija la densidad de su calendario: el sondeo de cierre cuesta 1 crédito por instante de kickoff distinto y nunca se adelgaza. `mlb_2026` cuesta ~580-627 créditos/mes a 3h frente a ~210 de `mls_2026`, sobre un presupuesto de 500 — MLB solo ya no cabe. Modelo completo y medición por target: [docs/presupuesto-creditos.md](docs/presupuesto-creditos.md). Antes de activar un target nuevo, contar sus instantes de kickoff por día con `python -m scheduler.preview` (0 créditos).
 
